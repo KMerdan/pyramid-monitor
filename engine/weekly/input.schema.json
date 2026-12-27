@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:pyramid-monitor:weekly-input:1",
+  "title": "Single worktree report capture",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "worktree_id", "observations"],
+  "properties": {
+    "schema": {"const": "monitor-weekly-input-v1"},
+    "worktree_id": {"$ref": "urn:pyramid-monitor:observation:1#/$defs/key"},
+    "observations": {
+      "type": "array", "maxItems": 65536,
+      "items": {"$ref": "urn:pyramid-monitor:observation:1"}
+    },
+    "workflow_roles": {
+      "type": "object", "maxProperties": 65536,
+      "propertyNames": {"$ref": "urn:pyramid-monitor:observation:1#/$defs/key"},
+      "additionalProperties": {"enum": ["plan", "execute", "check", "advise"]}
+    },
+    "current": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "worktree_id", "plan_id", "plan_revision", "graph_version", "context_id",
+        "observed_at", "freshness", "blocked", "primary", "executable", "implemented",
+        "verified", "with_criteria", "event_ids"
+      ],
+      "properties": {
+        "worktree_id": {"$ref": "urn:pyramid-monitor:observation:1#/$defs/key"},
+        "plan_id": {"$ref": "urn:pyramid-monitor:observation:1#/$defs/key"},
+        "plan_revision": {"$ref": "urn:pyramid-monitor:local-rpc:1#/$defs/count", "minimum": 1},
+        "graph_version": {"$ref": "urn:pyramid-monitor:local-rpc:1#/$defs/count", "minimum": 1},
+        "context_id": {"type": "string", "pattern": "^CTX-[0-9A-F]{32}$"},
+        "observed_at": {"$ref": "urn:pyramid-monitor:local-rpc:1#/$defs/instant"},
+        "freshness": {"enum": ["current", "stale", "unknown"]},
+        "git_head": {"type": "string", "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"},
+        "primary": {"$ref": "#/$defs/nodes"},
+        "executable": {"$ref": "#/$defs/nodes"},
+        "implemented": {"$ref": "#/$defs/nodes"},
+        "with_criteria": {"$ref": "#/$defs/nodes"},
+        "verified": {"$ref": "#/$defs/nodes"},
+        "blocked": {"$ref": "#/$defs/nodes"},
+        "event_ids": {
+          "type": "array", "maxItems": 65536, "uniqueItems": true,
+          "items": {"$ref": "urn:pyramid-monitor:observation:1#/$defs/key"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "nodes": {"type": "integer", "minimum": 0, "maximum": 1099511627776}
+  }
+}

@@ -13,6 +13,7 @@ The analysis engine also accepts offline observations and JUnit XML.
 - [Collect optional Codex counters](adapter/codex/) with explicit account selection and a separate trust step.
 - [Stream a local snapshot](internal/service/) from the [shared scheduler](internal/refresh/).
 - Inspect [quality and progress](engine/quality/) and [usage attribution](engine/usage/).
+- [Generate weekly reports](engine/weekly/) as JSON or Markdown with a fixed UTC cutoff.
 - [Replay JUnit reports](adapter/junit/) independently of Git, Pyramid and Orca.
 
 ## Run the example

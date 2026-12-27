@@ -92,6 +92,16 @@ func (o observation) project() (ledger.Evidence, bool) {
 	return e, true
 }
 
+// Project extracts the same scoped usage evidence for snapshots and interval reports.
+func Project(r store.Record) (ledger.Evidence, bool, error) {
+	var o observation
+	if err := json.Unmarshal(r.Body, &o); err != nil || o.Schema != "monitor-observation-v1" {
+		return ledger.Evidence{}, false, errors.New("invalid stored monitor observation")
+	}
+	e, ok := o.project()
+	return e, ok, nil
+}
+
 // Analyze consumes the complete history for an authorized publication. Pass
 // zero start and end for snapshots and resolved UTC bounds for reports.
 // Extra evidence comes from the same authorized publication, e.g. untimed
@@ -100,11 +110,11 @@ func Analyze(worktreeID, planID string, records []store.Record, start, end, asOf
 	rows := make([]ledger.Evidence, 0, len(extra))
 	rows = append(rows, extra...)
 	for _, r := range records {
-		var o observation
-		if err := json.Unmarshal(r.Body, &o); err != nil || o.Schema != "monitor-observation-v1" {
-			return ledger.Report{}, errors.New("invalid stored monitor observation")
+		e, ok, err := Project(r)
+		if err != nil {
+			return ledger.Report{}, err
 		}
-		if e, ok := o.project(); ok {
+		if ok {
 			rows = append(rows, e)
 		}
 	}

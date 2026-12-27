@@ -79,3 +79,29 @@ test "$(find "$tmp/work" -mindepth 1 | wc -l)" -eq 2
 cmp testdata/day.json "$tmp/work/day.json"
 cmp testdata/conflict.json "$tmp/work/conflict.json"
 echo "Offline replay and no-write checks passed."
+
+# A scheduler can replay a complete capture without an open desktop client.
+# Keep both formats on one publication and leave the input directory intact.
+mkdir "$tmp/weekly"
+cp testdata/weekly/week.json "$tmp/weekly/"
+(
+    cd "$tmp/weekly"
+    export PATH=/no-external-programs HOME="$tmp/weekly"
+    weekly_report() {
+        "$tmp/monitor" report -worktree PRIVATE-WORKTREE -input "$1" \
+            -as-of 2026-03-09T05:00:00Z -zone America/New_York -format "$2"
+    }
+    weekly_report week.json json > "$tmp/week.json"
+    weekly_report - markdown < week.json > "$tmp/week.md"
+    weekly_report week.json both > "$tmp/both"
+)
+cmp testdata/weekly/week.expected.json "$tmp/week.json"
+cmp testdata/weekly/week.expected.md "$tmp/week.md"
+grep -q '"markdown":' "$tmp/both"
+if grep -Eq 'PRIVATE|CTX-|1234567|worktree_id|cursor' "$tmp/both"; then
+    echo "weekly report exposed private metadata" >&2
+    exit 1
+fi
+test "$(find "$tmp/weekly" -mindepth 1 | wc -l)" -eq 1
+cmp testdata/weekly/week.json "$tmp/weekly/week.json"
+echo "Weekly JSON, Markdown, redaction and no-write checks passed."

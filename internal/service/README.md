@@ -45,8 +45,9 @@ worktrees. Every grant using this reader requires a Git checkout with pinned
   durable history. Receipt joins and private counter subsets stay local.
   A failed refresh marks a previous reading stale and hides current proof.
   Replacing the plan invalidates its previous reading.
-- Live sources offer snapshot and subscription only. A weekly analysis
-  requires separate calendar and evidence handling.
+- Both live and history-only sources support [weekly reports](../../engine/weekly/).
+  A report pins the store cursor and reads the existing publication. A
+  concurrent update invalidates that reading.
 
 ### Read a snapshot
 
@@ -55,14 +56,15 @@ application. Each result occupies one line of JSON.
 
 ```sh
 bin/monitor snapshot -worktree "$id"
+bin/monitor report -worktree "$id" -as-of 2026-03-09T05:00:00Z -zone America/New_York -format both
 bin/monitor watch -worktree "$id"
 ```
 
 With only the history source, `events` counts unique accepted observations.
 An empty history has a known zero. Source freshness remains unknown. A
-`monitor.report` request counts events in the half-open local calendar window
-through its inclusive UTC cutoff. A concurrent publication invalidates that
-read. The service never infers task status from event totals.
+`monitor.report` request computes interval activity through an inclusive UTC
+cutoff. Current status requires a native publication at or before that
+cutoff. The service never infers task status from event totals.
 
 Stop the foreground daemon with SIGINT or SIGTERM. This preserves the
 registrations for a later explicit resume. With the daemon stopped, retire an

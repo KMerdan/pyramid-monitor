@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:pyramid-monitor:weekly-report:1",
+  "title": "Redacted weekly report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema", "window", "start_utc", "end_utc", "as_of", "freshness", "empty",
+    "incomplete", "status_observed_at", "observed_git_head", "metrics"
+  ],
+  "properties": {
+    "schema": {"const": "monitor-weekly-report-v1"},
+    "window": {"$ref": "urn:pyramid-monitor:local-rpc:1#/$defs/window"},
+    "start_utc": {"$ref": "urn:pyramid-monitor:local-rpc:1#/$defs/instant"},
+    "end_utc": {"$ref": "urn:pyramid-monitor:local-rpc:1#/$defs/instant"},
+    "as_of": {"$ref": "urn:pyramid-monitor:local-rpc:1#/$defs/instant"},
+    "freshness": {"enum": ["current", "stale", "unknown"]},
+    "empty": {"type": "boolean"},
+    "incomplete": {"type": "boolean"},
+    "status_observed_at": {"oneOf": [{"$ref": "urn:pyramid-monitor:local-rpc:1#/$defs/instant"}, {"type": "null"}]},
+    "observed_git_head": {"type": ["string", "null"], "pattern": "^[0-9a-f]{12}$"},
+    "metrics": {
+      "type": "object",
+      "required": [
+        "events", "window.empty", "window.incomplete", "window.cut_short",
+        "history.before_start", "history.starts_late", "history.outside_current", "history.rejected", "history.missing_versions",
+        "activity.tasks", "activity.delivered", "activity.submissions", "activity.blocked", "activity.reopened", "activity.reworked",
+        "activity.replans", "activity.restores", "activity.unlinked_tasks", "activity.unlinked_reopens",
+        "audit.pending", "audit.passed", "audit.failed", "qa.attempts", "qa.passed", "qa.failed", "qa.skipped",
+        "current.observed_ms", "current.git_head_48", "current.plan_revision", "current.implemented", "current.verified",
+        "current.blocked", "current.proof", "current.released", "current.criteria_bp", "current.coverage_bp",
+        "usage.measured_tokens", "usage.estimated_tokens", "usage.document_tokens", "usage.requests", "usage.turns",
+        "usage.retries", "usage.tasks", "usage.receipts", "usage.unassigned_tokens", "usage.excluded",
+        "usage.measured_tokens.plan", "usage.measured_tokens.execute", "usage.measured_tokens.test", "usage.measured_tokens.audit",
+        "usage.measured_tokens.advise", "usage.measured_tokens.role.plan", "usage.measured_tokens.role.execute",
+        "usage.measured_tokens.role.check", "usage.measured_tokens.role.advise",
+        "usage.estimated_tokens.plan", "usage.estimated_tokens.execute", "usage.estimated_tokens.test", "usage.estimated_tokens.audit",
+        "usage.estimated_tokens.advise", "usage.estimated_tokens.role.plan", "usage.estimated_tokens.role.execute",
+        "usage.estimated_tokens.role.check", "usage.estimated_tokens.role.advise"
+      ],
+      "maxProperties": 64,
+      "additionalProperties": {"$ref": "urn:pyramid-monitor:local-rpc:1#/$defs/metric"}
+    },
+    "markdown": {"type": "string"}
+  }
+}
