@@ -1,0 +1,6 @@
+/bin/
+/monitor
+/monitord
+/*.test
+/coverage.out
+.DS_Store

@@ -1,0 +1,8 @@
+{
+  "schema": "monitor-analysis-input-v1",
+  "worktree_id": "wt_alpha",
+  "observations": [
+    {"source":"ci","id":"1","type":"ci.passed","time":"2026-03-08T06:00:00Z"},
+    {"source":"ci","id":"1","type":"ci.failed","time":"2026-03-08T06:00:00Z"}
+  ]
+}

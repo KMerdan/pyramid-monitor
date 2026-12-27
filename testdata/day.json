@@ -1,0 +1,14 @@
+{
+  "schema": "monitor-analysis-input-v1",
+  "worktree_id": "wt_alpha",
+  "observations": [
+    {"source":"tasks","id":"before","type":"task.started","time":"2026-03-08T04:59:59Z"},
+    {"source":"tasks","id":"1","type":"task.started","time":"2026-03-08T05:00:00Z"},
+    {"source":"ci","id":"1","type":"ci.passed","time":"2026-03-08T06:00:00Z"},
+    {"source":"tasks","id":"1","type":"task.started","time":"2026-03-08T05:00:00Z"},
+    {"source":"ci","id":"2","type":"ci.passed","time":"2026-03-08T07:00:00Z"},
+    {"source":"tasks","id":"2","type":"task.completed","time":"2026-03-08T20:00:00Z"},
+    {"source":"tasks","id":"future","type":"task.started","time":"2026-03-08T20:00:00.000000001Z"},
+    {"source":"ci","id":"next-day","type":"ci.passed","time":"2026-03-09T04:00:00Z"}
+  ]
+}
