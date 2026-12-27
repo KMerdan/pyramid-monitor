@@ -73,8 +73,14 @@ class Client:
         self.pending = {}
         self.scopes = {}
         self.refresh = set()
+        self.generations = {}
+        self.latest_snapshot = {}
         self.metrics = {}
         self.closed = False
+
+    def invalidate(self, scope):
+        self.refresh.add(scope)
+        self.generations[scope] = self.generations.get(scope, 0) + 1
 
     def step(self, message):
         RPC.validate(message)
@@ -104,7 +110,7 @@ class Client:
                 scope = self.scopes.get(handle)
                 if scope != params["worktree_id"]:
                     raise ValueError("wrong scope or expired subscription")
-                self.refresh.add(scope)
+                self.invalidate(scope)
                 if method == "resync":
                     del self.scopes[handle]
             else:
@@ -112,18 +118,21 @@ class Client:
                     raise ValueError("duplicate pending ID")
                 if method == "subscribe" and params["worktree_id"] in self.refresh:
                     raise ValueError("snapshot required")
-                self.pending[rid] = (method, params)
+                scope = params.get("worktree_id")
+                if method == "snapshot":
+                    self.latest_snapshot[scope] = rid
+                self.pending[rid] = (method, params, self.generations.get(scope, 0))
             return
 
         if rid not in self.pending:
             raise ValueError("response without request")
-        method, params = self.pending.pop(rid)
+        method, params, generation = self.pending.pop(rid)
         if "error" in message:
             code = message["error"]["code"]
             if code == -32001:
                 self.closed = True
             elif code == -32003:
-                self.refresh.add(params["worktree_id"])
+                self.invalidate(params["worktree_id"])
             return
         result = message["result"]
         expected = {"subscribe": "subscribed", "unsubscribe": "unsubscribed"}.get(method, method)
@@ -144,7 +153,12 @@ class Client:
             if handle != params["subscription_id"] or self.scopes.pop(handle, None) != params["worktree_id"]:
                 raise ValueError("unknown subscription")
         elif method == "snapshot":
-            self.refresh.discard(result["worktree_id"])
+            scope = result["worktree_id"]
+            # Cursors are opaque. Retire only hints that predate this read.
+            if self.latest_snapshot.get(scope) != rid:
+                return
+            if generation == self.generations.get(scope, 0):
+                self.refresh.discard(scope)
             self.metrics = result["metrics"]
         elif method == "report":
             if any(result[key] != params[key] for key in ("window", "as_of")):
@@ -214,6 +228,23 @@ class Contracts(unittest.TestCase):
         hint["params"]["worktree_id"] = "wt_beta"
         with self.assertRaisesRegex(ValueError, "scope"):
             client.step(hint)
+
+    def test_hint_during_snapshot_needs_another_read(self):
+        frames = list(map(decode, rows("orca")))
+        client = Client()
+        for frame in frames[:8]:
+            client.step(frame)
+        hint, request, response = frames[6:9]
+        client.step(dict(hint, params=dict(hint["params"], cursor="c2")))
+        client.step(response)  # c1 was requested before the c2 notification.
+        self.assertEqual(client.refresh, {"wt_alpha"})
+        client.step(dict(request, id="slow"))
+        client.step(dict(request, id="latest"))
+        latest = dict(response["result"], cursor="c2", metrics={"failed": {"state": "known", "value": 4}})
+        client.step(dict(response, id="latest", result=latest))
+        self.assertFalse(client.refresh)
+        client.step(dict(response, id="slow"))
+        self.assertEqual(client.metrics["failed"]["value"], 4)
 
     def test_report_and_capabilities(self):
         hello, ack, *rest = map(decode, rows("orca"))
