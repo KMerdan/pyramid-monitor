@@ -9,10 +9,12 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"testing"
 	"time"
 
 	"github.com/KMerdan/pyramid-monitor/internal/store"
+	"golang.org/x/sys/unix"
 )
 
 func descriptors(t *testing.T) int {
@@ -21,9 +23,28 @@ func descriptors(t *testing.T) int {
 	if runtime.GOOS == "linux" {
 		path = "/proc/self/fd"
 	}
-	files, err := os.ReadDir(path)
+	// On macOS /dev/fd can include holes. ReadDir may try to lstat
+	// them when the entry type is unknown and fail the entire sample.
+	dir, err := os.Open(path)
 	check(t, err)
-	return len(files)
+	defer dir.Close()
+	names, err := dir.Readdirnames(-1)
+	check(t, err)
+	count := 0
+	for _, name := range names {
+		fd, err := strconv.Atoi(name)
+		check(t, err)
+		if uintptr(fd) == dir.Fd() {
+			continue // the sampler itself
+		}
+		_, err = unix.FcntlInt(uintptr(fd), unix.F_GETFD, 0)
+		if errors.Is(err, unix.EBADF) {
+			continue // closed before or during enumeration
+		}
+		check(t, err)
+		count++
+	}
+	return count
 }
 
 func assertChange(t *testing.T, c net.Conn, id, sub, cursor string) {
@@ -64,6 +85,9 @@ func TestSixReadersAndCleanup(t *testing.T) {
 		t.Fatal("expected six readers")
 	}
 	peak := descriptors(t)
+	if peak < before+len(clients) {
+		t.Fatalf("descriptor sample missed active readers: before %d, peak %d", before, peak)
+	}
 	started := time.Now()
 	for n := 1; n <= 32; n++ {
 		check(t, commit(t.Context(), f.a, n))
