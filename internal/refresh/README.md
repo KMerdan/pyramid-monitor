@@ -31,7 +31,8 @@ Leave unused settings empty. Never derive any of these paths from a client.
   stale transition. No subscriber list is retained. Dropping the channel
   or cancelling a waiter leaves all other clients and the computation alone.
 - On failure return the last accepted value with `Stale`, its original
-  `CheckedAt` and the first `StaleSince`. Before any success return
+  `CheckedAt` and the first `StaleSince`. A changed plan ID or creation time
+  retires the previous value immediately. Before any success return
   `ErrUnavailable`. A retired binding denies access. A fresh service always
   reconciles and issues new opaque cursors, even when a grant is resumed.
 

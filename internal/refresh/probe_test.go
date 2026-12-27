@@ -155,3 +155,50 @@ func TestDeadlineDoesNotStrandQueue(t *testing.T) {
 		t.Fatal("timed out result published or queue stalled")
 	}
 }
+
+func TestRotatedPlanWithdrawsPriorSuccessBeforeReading(t *testing.T) {
+	db, base := fixture(t)
+	reg := plain(t, db, filepath.Join(base, "project"))
+	project := filepath.Join(reg.Root(), ".pyramid", "project.json")
+	publish := func(created string) {
+		put(t, project, `{"schema":"pyramid-project-v1","format_version":3,"plan_id":"same","created_at":"`+created+`"}`)
+	}
+	publish("a")
+	s := pool[string](t, Config{Interval: time.Hour, PollOnly: true})
+	var calls atomic.Int32
+	started, release := make(chan struct{}), make(chan struct{})
+	h, err := s.Add(reg, Inputs{CheckpointDir: filepath.Join(base, "checkpoints")}, func(ctx context.Context, c Changes, prev *string) (string, error) {
+		if prev != nil || !c.Checkpoint {
+			t.Error("reused the previous plan")
+		}
+		switch calls.Add(1) {
+		case 1:
+			return "first", nil
+		case 2:
+			close(started)
+			select {
+			case <-release:
+			case <-ctx.Done():
+			}
+			return "", errors.New("unreadable replacement")
+		default:
+			return "second", nil
+		}
+	})
+	must(t, err)
+	old := get(t, h)
+	publish("b")
+	h.Hint()
+	wait(t, started)
+	wait(t, old.Changed)
+	close(release)
+	settled(t, s, 0)
+	if got, err := h.Snapshot(t.Context()); !errors.Is(err, ErrUnavailable) || got.Value != "" {
+		t.Fatal("served a stale previous plan")
+	}
+	h.Hint()
+	settled(t, s, 0)
+	if got := get(t, h); got.Value != "second" || got.Stale || got.Cursor == old.Cursor {
+		t.Fatal("did not resume on new plan")
+	}
+}
