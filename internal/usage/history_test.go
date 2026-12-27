@@ -187,3 +187,34 @@ func TestZeroMissingConflictAndRejectedInput(t *testing.T) {
 		}
 	}
 }
+
+func TestPartialUnassignedAndCoreRoleMetrics(t *testing.T) {
+	first := ledger.Evidence{WorktreeID: "wt", Source: "codex", ID: "request", Kind: ledger.Request, At: fixed,
+		Identity: ledger.Identity{TurnID: "first"}, Input: ledger.Known(80), Output: ledger.Known(20)}
+	missing := first
+	missing.ID, missing.TurnID, missing.Input = "missing", "second", ledger.Count{}
+	before, err := Analyze("wt", "plan", nil, time.Time{}, time.Time{}, fixed, first, missing)
+	must(t, err)
+	checkMetric(t, Metrics(before)["unassigned_tokens"], "partial", 100, "incomplete")
+	missingOnly, err := Analyze("wt", "plan", nil, time.Time{}, time.Time{}, fixed, missing)
+	must(t, err)
+	checkMetric(t, Metrics(missingOnly)["unassigned_tokens"], "unavailable", -1, "incomplete")
+	audit := ledger.Evidence{WorktreeID: "wt", Source: "core", ID: "audit", At: fixed, Kind: ledger.Receipt,
+		Identity: ledger.Identity{TurnID: "first", PlanID: "plan", Phase: "audit", Role: "check"}}
+	review := ledger.Evidence{WorktreeID: "wt", Source: "core", ID: "review", At: fixed, Kind: ledger.Estimate, Tokens: ledger.Known(40),
+		Identity: ledger.Identity{PlanID: "plan", Phase: "test", Role: "check"}}
+	after, err := Analyze("wt", "plan", nil, time.Time{}, time.Time{}, fixed, first, audit, review)
+	must(t, err)
+	after.ByRole["client-controlled-name"] = after.Total
+	m := Metrics(after)
+	checkMetric(t, m["measured_tokens.audit"], "known", 100, "")
+	checkMetric(t, m["estimated_tokens.test"], "known", 40, "")
+	checkMetric(t, m["measured_tokens.role.check"], "partial", 100, "incomplete")
+	checkMetric(t, m["estimated_tokens.role.check"], "known", 40, "")
+	if len(m) != 27 {
+		t.Fatal("unexpected metric names", m)
+	}
+	if _, ok := m["measured_tokens.role.client-controlled-name"]; ok {
+		t.Fatal("unsafe metric name")
+	}
+}

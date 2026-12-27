@@ -25,8 +25,10 @@ Select the active plan from the validated publication. Route `report.ByRole["che
 to the Core Check persona, including reviews, Check work and formal audits.
 The other Core keys are `plan`, `execute` and `advise`. An explicit worker role
 such as `tester` is preserved independently. Unrecognized roles are
-`unclassified`. The public v1 metric projection has fixed names. Full local
-breakdowns include only anonymous session labels scoped to the worktree.
+`unclassified`. The v1 projection uses fixed names for the four Core
+personas, including `measured_tokens.role.check` and
+`estimated_tokens.role.check`. Full local breakdowns include only anonymous
+session labels scoped to the worktree.
 
 | Evidence | Treatment |
 | --- | --- |
@@ -43,8 +45,9 @@ matching canonical binding and output digest, plus count-only files from
 the output digest and routing data. It does not authenticate the host
 observation. The reader also checks the selected and effective models and
 requires a matching turn digest from the authorized host ledger. Untimed
-receipts link by identity and count only in all-history snapshots. No file
-modification time or observation time supplies an occurrence date.
+receipts observed by the cutoff can supply a link. Only all-history snapshots
+count these receipts. Neither file modification nor observation time supplies
+an occurrence date.
 
 The v1 Codex projection omits retry ordinals, cached input and reasoning
 output. Keep those amounts unavailable. When a private Codex scan is

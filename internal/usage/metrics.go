@@ -30,6 +30,11 @@ func observed(n int64) Metric {
 	return amount(&n, false, "")
 }
 
+func measured(s ledger.Summary, reason string) Metric {
+	partial := s.Coverage == "partial" || s.Measured == nil && (reason != "incomplete" || s.Requests > 0)
+	return amount(s.Measured, partial, reason)
+}
+
 // Metrics projects a fixed set of names. No caller-controlled keys, session
 // labels, event IDs or plan details enter a client frame.
 func Metrics(r ledger.Report) map[string]Metric {
@@ -42,18 +47,25 @@ func Metrics(r ledger.Report) map[string]Metric {
 		reason = "ambiguous"
 	}
 	out := map[string]Metric{
-		"measured_tokens":  amount(s.Measured, s.Coverage == "partial" || s.Measured == nil && (reason != "incomplete" || s.Requests > 0), reason),
-		"estimated_tokens": amount(s.Estimated, s.Missing["estimate"] > 0, "incomplete"),
-		"document_tokens":  amount(s.DocumentTokens, s.Missing["document"] > 0, "incomplete"),
-		"requests":         observed(s.Requests), "turns": observed(s.Turns),
-		"retries":     amount(s.Retries, s.Missing["retry"] > 0, "incomplete"),
-		"usage_tasks": observed(s.Tasks), "receipts": observed(s.Receipts),
-		"unassigned_tokens": amount(r.ByPhase["unclassified"].Measured, false, ""),
+		"measured_tokens":   measured(s, reason),
+		"estimated_tokens":  amount(s.Estimated, s.Missing["estimate"] > 0, "incomplete"),
+		"document_tokens":   amount(s.DocumentTokens, s.Missing["document"] > 0, "incomplete"),
+		"requests":          observed(s.Requests),
+		"turns":             observed(s.Turns),
+		"retries":           amount(s.Retries, s.Missing["retry"] > 0, "incomplete"),
+		"usage_tasks":       observed(s.Tasks),
+		"receipts":          observed(s.Receipts),
+		"unassigned_tokens": measured(r.ByPhase["unclassified"], reason),
+	}
+	series := func(name string, b ledger.Summary) {
+		out["measured_tokens."+name] = measured(b, "incomplete")
+		out["estimated_tokens."+name] = amount(b.Estimated, b.Missing["estimate"] > 0, "incomplete")
 	}
 	for _, p := range []string{"plan", "execute", "test", "audit", "advise"} {
-		b := r.ByPhase[p]
-		out["measured_tokens."+p] = amount(b.Measured, b.Coverage == "partial" || b.Measured == nil && b.Requests > 0, "incomplete")
-		out["estimated_tokens."+p] = amount(b.Estimated, b.Missing["estimate"] > 0, "incomplete")
+		series(p, r.ByPhase[p])
+	}
+	for _, role := range []string{"plan", "execute", "check", "advise"} {
+		series("role."+role, r.ByRole[role])
 	}
 	return out
 }
