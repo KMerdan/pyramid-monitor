@@ -125,38 +125,70 @@ func (m *manager) inspect(s settings, out io.Writer, diagnose bool) error {
 	return nil
 }
 
-func (m *manager) uninstall(s settings) error {
-	if err := m.stop(s); err != nil {
-		return err
+// Remove only directories that are empty. A failed copy, Finder metadata or
+// another owner's file may remain. Never erase leftovers by name or prefix.
+func prune(dir string) (retained bool, err error) {
+	err = unix.Rmdir(dir)
+	if errors.Is(err, unix.ENOTEMPTY) {
+		return true, nil
 	}
+	return false, err
+}
+
+func (m *manager) uninstall(s settings) (retained bool, err error) {
 	versions := filepath.Join(m.base, "versions")
 	entries, err := os.ReadDir(versions)
 	if err != nil {
-		return err
+		return false, err
 	}
+	// Validate the complete plan before touching any release or the agent.
+	var releases [][]string
 	for _, e := range entries {
 		if !e.IsDir() || !releaseVersion.MatchString(e.Name()) {
 			continue
 		}
 		dir := m.release(e.Name())
-		if err := verify(dir, e.Name()); err != nil {
-			return err
+		if _, err := os.Lstat(filepath.Join(dir, "SHA256SUMS")); os.IsNotExist(err) {
+			continue // No manifest to establish ownership, or already cleaned.
 		}
-		for _, file := range append(binaries, "SHA256SUMS") {
-			if err := os.Remove(filepath.Join(dir, file)); err != nil {
-				return err
+		info, err := e.Info()
+		if err != nil || !owned(info) || info.Mode().Perm() != 0700 {
+			return false, unsafePath
+		}
+		files, err := releaseFiles(dir, e.Name(), true)
+		if err != nil {
+			return false, err
+		}
+		releases = append(releases, files)
+	}
+	if err := m.stop(s); err != nil {
+		return false, err
+	}
+	if s.Enabled {
+		s.Enabled = false
+		if err := m.save(s); err != nil {
+			return false, err
+		}
+	}
+	for _, files := range releases {
+		for _, path := range files {
+			if err := unix.Unlink(path); err != nil {
+				return false, err
 			}
 		}
-		if err := os.Remove(dir); err != nil {
-			return err
+		if _, err := prune(filepath.Dir(files[0])); err != nil {
+			return false, err
 		}
 	}
-	for _, path := range []string{versions, filepath.Join(m.base, "current"), filepath.Join(m.base, "service.json"), m.base} {
-		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-			return err
+	if _, err := prune(versions); err != nil {
+		return false, err
+	}
+	for _, name := range []string{"current", "service.json"} {
+		if err := unix.Unlink(filepath.Join(m.base, name)); err != nil && !os.IsNotExist(err) {
+			return false, err
 		}
 	}
-	return nil
+	return prune(m.base)
 }
 
 // service.json is the last committed configuration. An interruption before
@@ -203,6 +235,11 @@ func (m *manager) run(args []string, out io.Writer) error {
 		return err
 	}
 	defer lock.Close()
+	target, err := os.Readlink(filepath.Join(m.base, "current"))
+	if !os.IsNotExist(err) && (err != nil || action == "install" ||
+		!strings.HasPrefix(target, "versions/") || !releaseVersion.MatchString(strings.TrimPrefix(target, "versions/"))) {
+		return unsafePath
+	}
 	var old settings
 	raw, err := file(filepath.Join(m.base, "service.json"), 1<<20, true)
 	if action == "install" {
@@ -224,9 +261,6 @@ func (m *manager) run(args []string, out io.Writer) error {
 		}
 	} else if err != nil || json.Unmarshal(raw, &old) != nil || !releaseVersion.MatchString(old.Current) ||
 		old.Previous != "" && !releaseVersion.MatchString(old.Previous) || !validArgs(old.Args) {
-		return unsafePath
-	}
-	if st, err := os.Lstat(filepath.Join(m.base, "current")); !os.IsNotExist(err) && (err != nil || st.Mode()&os.ModeSymlink == 0) {
 		return unsafePath
 	}
 	next := old
@@ -261,10 +295,14 @@ func (m *manager) run(args []string, out io.Writer) error {
 		}
 		next.Current, next.Previous = old.Previous, old.Current
 	case "uninstall":
-		if err := m.uninstall(old); err != nil {
+		retained, err := m.uninstall(old)
+		if err != nil {
 			return err
 		}
 		fmt.Fprintln(out, "uninstalled, registration data retained")
+		if retained {
+			fmt.Fprintln(out, "other installation files retained, inspect private copies before reinstalling")
+		}
 		return nil
 	}
 	if err := m.transition(old, next); err != nil {
@@ -297,7 +335,8 @@ func run(args []string, out io.Writer) error {
 func main() {
 	if err := run(os.Args[1:], os.Stdout); err != nil {
 		var path *os.PathError
-		if errors.As(err, &path) {
+		var link *os.LinkError
+		if errors.As(err, &path) || errors.As(err, &link) {
 			err = unsafePath
 		}
 		fmt.Fprintln(os.Stderr, "monitorctl:", err)

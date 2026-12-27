@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"syscall"
 	"time"
 
@@ -74,25 +76,51 @@ func atomicFile(path string, data []byte) error {
 	return os.Rename(f.Name(), path)
 }
 
-func verify(dir, version string) error {
+// Match the exact manifest format from package_macos.py. During uninstall
+// missing executables are allowed so cleanup can resume after an interruption.
+// Never run a binary just to remove it.
+func releaseFiles(dir, version string, uninstall bool) ([]string, error) {
 	path, err := filepath.EvalSymlinks(dir)
 	if err != nil || path != dir || !releaseVersion.MatchString(version) {
-		return badRelease
+		return nil, badRelease
 	}
-	manifest, err := file(filepath.Join(dir, "SHA256SUMS"), 1024, false)
+	manifestPath := filepath.Join(dir, "SHA256SUMS")
+	manifest, err := file(manifestPath, 1024, false)
 	if err != nil {
-		return badRelease
+		return nil, badRelease
 	}
-	var actual bytes.Buffer
-	for _, name := range binaries {
-		data, err := file(filepath.Join(dir, name), 64<<20, false)
-		if err != nil {
-			return badRelease
+	lines := strings.Split(string(manifest), "\n")
+	if len(lines) != len(binaries)+1 || lines[len(binaries)] != "" {
+		return nil, badRelease
+	}
+	var files []string
+	for i, name := range binaries {
+		hash, field, ok := strings.Cut(lines[i], "  ")
+		if !ok || field != name || len(hash) != 2*sha256.Size || strings.ToLower(hash) != hash {
+			return nil, badRelease
 		}
-		fmt.Fprintf(&actual, "%x  %s\n", sha256.Sum256(data), name)
+		expected, err := hex.DecodeString(hash)
+		if err != nil {
+			return nil, badRelease
+		}
+		path := filepath.Join(dir, name)
+		data, err := file(path, 64<<20, false)
+		if uninstall && os.IsNotExist(err) {
+			continue
+		}
+		actual := sha256.Sum256(data)
+		if err != nil || !bytes.Equal(expected, actual[:]) {
+			return nil, badRelease
+		}
+		files = append(files, path)
 	}
-	if !bytes.Equal(manifest, actual.Bytes()) {
-		return badRelease
+	// Keep the manifest until every matching executable is gone.
+	return append(files, manifestPath), nil
+}
+
+func verify(dir, version string) error {
+	if _, err := releaseFiles(dir, version, false); err != nil {
+		return err
 	}
 	for _, name := range binaries {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

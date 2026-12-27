@@ -77,7 +77,7 @@ leave data stale or unavailable.
 | `restart` | Stop and reload this job with the same grants. |
 | `recover` | Restore the last committed version and enabled state after an interruption. |
 | `rollback` | Switch to the previous compatible version using the same private store and settings. |
-| `uninstall` | Stop the job, remove its plist, managed versions and settings. Keep registration history and all external collectors. |
+| `uninstall` | Validate managed releases, stop the job, remove its plist, checksummed files and settings. Keep registration history and all external collectors. |
 
 The job label is `io.github.kmerdan.pyramid-monitor` in the current
 `gui/UID` launchd domain. Login starts the enabled agent. KeepAlive requests
@@ -133,9 +133,20 @@ revoked grant requires separate action.
 
 The agent sends standard output and error to `/dev/null` and retains no
 application log. macOS controls its own launchd and crash diagnostics. Keep
-diagnostic output private. Interrupted copies can leave private
-`.preflight-*` or `.stage-*` folders. Inspect them while the agent and
-controller are stopped before removing obsolete copies.
+diagnostic output private. Interrupted operations can leave private
+`.preflight-*` database copies in the registry, `.stage-*` or `.select-*`
+folders under the installation directory, or `.monitor-*` temporary files
+there or in LaunchAgents. These copies can include grant IDs and paths.
+
+Uninstall verifies each release manifest before stopping the agent. It
+removes verified executables first and each manifest last. If interrupted
+during removal, retry `monitorctl uninstall` from a verified extracted
+package. Files without a release manifest and unrecognized items stay in
+place. A notice reports remaining items under the installation directory.
+Inspect retained copies privately while the agent and controller are
+stopped. Before reinstalling the same version, move its retained version
+directory and contents to a private backup location outside the installation.
+Never delete files by prefix alone.
 
 To retire and then permanently delete one history, stop the agent and remove
 that grant from its configuration, or uninstall first. Run these separate
