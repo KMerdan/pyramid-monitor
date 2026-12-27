@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/KMerdan/pyramid-monitor/adapter/codex"
+	"github.com/KMerdan/pyramid-monitor/adapter/history"
 	"github.com/KMerdan/pyramid-monitor/engine/usage"
 	"github.com/KMerdan/pyramid-monitor/internal/store"
 	account "github.com/KMerdan/pyramid-monitor/internal/usage"
@@ -151,5 +152,42 @@ func TestUsageRejectsTurnReuseInvalidBindingsAndRedirects(t *testing.T) {
 	must(t, os.Symlink(runs, filepath.Join(runs, "estimates")))
 	if _, err := r.usage(ctx, p, fixedClock); !errors.Is(err, ErrScope) {
 		t.Fatal(err)
+	}
+}
+
+// Exercise the real receipt reader and history adapter together. A request
+// in the same checkout but outside this turn must stay unassigned.
+func TestHistoryAndCoreReceiptAgreeOnSessionTurnAndModel(t *testing.T) {
+	r, p, _ := usageFixture(t)
+	links, err := r.usage(t.Context(), p, fixedClock)
+	must(t, err)
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	must(t, err)
+	for _, model := range []string{"review", "other-model"} {
+		text := fmt.Sprintf(`{"type":"session_meta","payload":{"cwd":%q,"id":"private-thread"}}
+{"type":"turn_context","payload":{"turn_id":"private-turn","model":%q}}
+{"type":"event_msg","timestamp":"2026-12-26T00:00:00Z","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":80,"output_tokens":20},"total_token_usage":{"total_tokens":100}}}}
+{"type":"turn_context","payload":{"turn_id":"another-turn","model":"review"}}
+{"type":"event_msg","timestamp":"2026-12-26T00:00:01Z","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":25,"output_tokens":15},"total_token_usage":{"total_tokens":140}}}}
+`, r.config.Root, model)
+		must(t, os.WriteFile(filepath.Join(dir, "usage.jsonl"), []byte(text), 0600))
+		c, err := history.New([]history.Source{{Kind: "codex", Path: dir}}, map[string]string{r.config.Root: "fixture"})
+		must(t, err)
+		v, err := c.Scan(t.Context(), "fixture")
+		must(t, err)
+		report, err := account.Analyze("fixture", "PLAN-001", nil, time.Time{}, time.Time{}, fixedClock, append(v.Rows, links...)...)
+		must(t, err)
+		got := account.ObservedMetrics(report)
+		var linked uint64
+		if model == "review" {
+			linked = 100
+		}
+		if got["measured_tokens"].Value == nil || *got["measured_tokens"].Value != 140 ||
+			*got["pyramid_tokens"].Value != linked || *got["unassigned_tokens"].Value != 140-linked {
+			t.Fatal(got)
+		}
+		if model == "review" && *got["measured_tokens.audit"].Value != 100 {
+			t.Fatal("incorrect stage")
+		}
 	}
 }

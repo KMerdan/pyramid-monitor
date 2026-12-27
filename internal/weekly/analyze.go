@@ -39,6 +39,7 @@ type Publication struct {
 	Roles                       map[string]string
 	Rejected                    uint64
 	MeterIssues                 bool
+	ReplaceHost                 bool
 }
 
 type observation struct {
@@ -80,6 +81,9 @@ func (p Publication) project(ctx context.Context) (projection, error) {
 		var o observation
 		if json.Unmarshal(r.Body, &o) != nil || o.Worktree != p.Worktree {
 			return out, ErrInput
+		}
+		if p.ReplaceHost && o.Source == "codex" {
+			continue
 		}
 		m, ok, err := usage.Project(r)
 		if err != nil {
@@ -128,8 +132,12 @@ func (p Publication) project(ctx context.Context) (projection, error) {
 		out.usage = append(out.usage, e)
 		// An undated receipt can link a turn but has no event date.
 		if !e.At.IsZero() {
+			kind := "pyramid." + string(e.Kind)
+			if e.Kind == ledger.Request || e.Kind == ledger.Turn {
+				kind = e.Source + "." + string(e.Kind)
+			}
 			out.events = append(out.events, weekly.Event{Observation: engine.Observation{
-				Source: e.Source, ID: e.ID, Type: "pyramid." + string(e.Kind), Time: e.At}})
+				Source: e.Source, ID: e.ID, Type: kind, Time: e.At}})
 		}
 	}
 	return out, nil

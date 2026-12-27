@@ -21,6 +21,7 @@ import (
 
 const usage = `usage: monitorctl install|configure -grant ID=ABSOLUTE_ROOT [-grant ...]
            [-runtime DIR -python FILE -checkpoints DIR [-receipts]] [-codex-home DIR]
+           [-codex-sessions DIR] [-claude-projects DIR] [-opencode-db FILE]
        monitorctl status|diagnose|stop|start|restart|update|rollback|recover|uninstall
        monitorctl --version`
 
@@ -35,10 +36,11 @@ var grantID = regexp.MustCompile("^[0-9a-f]{32}$")
 func validArgs(args []string) bool {
 	seen := map[string]bool{}
 	ids := map[string]bool{}
+	histories := map[string]bool{}
 	for len(args) > 0 {
 		key := args[0]
 		args = args[1:]
-		if key != "-grant" && seen[key] {
+		if key != "-grant" && key != "-codex-sessions" && key != "-claude-projects" && key != "-opencode-db" && seen[key] {
 			return false
 		}
 		seen[key] = true
@@ -58,6 +60,11 @@ func validArgs(args []string) bool {
 			}
 			ids[id] = true
 			value = path
+		case "-codex-sessions", "-claude-projects", "-opencode-db":
+			if len(histories) >= 16 || histories[value] || filepath.Clean(value) != value {
+				return false
+			}
+			histories[value] = true
 		case "-runtime", "-python", "-checkpoints", "-codex-home":
 		default:
 			return false

@@ -59,6 +59,11 @@ The projection also accepts explicitly published `pyramid.launch` and
 `pyramid.document` counters from `pyramid.core` or `pyramid.usage`. Only a
 launch can use its v1 evidence reference as a turn join key.
 
+The [local history adapter](../../adapter/history/) also supplies ordinary
+Codex, Claude Code and OpenCode requests. It reconciles copies and hook
+overlap before analysis. The engine rejects conflicting model keys for
+attribution and exposes a finite set of model families to the live service.
+
 ## Interpret the report
 
 A nil amount means unavailable. An explicit zero remains zero. Measured

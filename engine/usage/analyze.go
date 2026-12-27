@@ -154,6 +154,7 @@ func Analyze(scope Scope, rows []Evidence) (Report, error) {
 	for _, p := range phases {
 		byPhase.get(p)
 	}
+	byModel := dimension{}
 	var total bucket
 	for _, e := range selected {
 		if e.Kind == Turn {
@@ -175,6 +176,9 @@ func Analyze(scope Scope, rows []Evidence) (Report, error) {
 		byRole.get(role(e.Role)).record(e, reason)
 		bySession.get(sessionLabel(e)).record(e, reason)
 		bySource.get(source(e)).record(e, reason)
+		if e.Kind == Request {
+			byModel.get(ModelGroup(e.Model)).record(e, reason)
+		}
 		if reason != "" {
 			unassigned.get(reason).record(e, reason)
 		}
@@ -185,6 +189,7 @@ func Analyze(scope Scope, rows []Evidence) (Report, error) {
 		}
 	}
 	report.Total = total.summary()
+	report.ByModel = byModel.summaries()
 	report.ByPhase, report.ByRole = byPhase.summaries(), byRole.summaries()
 	report.BySession, report.BySource = bySession.summaries(), bySource.summaries()
 	report.Unassigned = unassigned.summaries()

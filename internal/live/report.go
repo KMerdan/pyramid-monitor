@@ -2,6 +2,7 @@ package live
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/KMerdan/pyramid-monitor/internal/quality"
@@ -30,7 +31,7 @@ func (s *source) Report(ctx context.Context, r *store.Registration, asOf time.Ti
 	if snap.Stale {
 		p.Freshness = "stale"
 	}
-	p.MeterIssues = v.issues.Invalid+v.issues.Conflicts > 0
+	p.MeterIssues = v.incomplete
 	if v.native.WorktreeID != "" {
 		c := quality.Current(v.native, v.observed)
 		p.Current = &c
@@ -38,6 +39,12 @@ func (s *source) Report(ctx context.Context, r *store.Registration, asOf time.Ti
 			p.Active = append(p.Active, e.ID)
 		}
 		p.Extra = v.native.Usage
+	}
+	if v.history != nil {
+		// The history grant is live only. Use exactly this snapshot's
+		// reconciled requests instead of replaying old account counters.
+		p.ReplaceHost = true
+		p.Extra = append(slices.Clone(p.Extra), v.host...)
 	}
 	out, err := p.Analyze(ctx, asOf, w)
 	select {

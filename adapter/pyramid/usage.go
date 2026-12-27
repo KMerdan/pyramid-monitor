@@ -162,6 +162,7 @@ func (policy routingPolicy) receipt(data []byte, name string) (usage.Evidence, s
 	default:
 		return e, "", false
 	}
+	id.ModelKey = usage.ModelKey(o.Effective)
 	e.Kind, e.Identity, e.TurnID = usage.Receipt, id, turn
 	return e, turn, true
 }

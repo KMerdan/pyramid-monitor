@@ -17,6 +17,8 @@ import (
 // Inputs are trusted local settings, never client paths. CheckpointDir is
 // Core's base. MeterDir must already be narrowed to one authorized ledger.
 type Inputs struct {
+	// ProbeHistory returns the projection stamp for this binding only.
+	ProbeHistory                             func(context.Context) ([32]byte, error)
 	Runtime, Python, CheckpointDir, MeterDir string
 }
 
@@ -38,7 +40,7 @@ func (in Inputs) valid(root string) bool {
 }
 
 type Changes struct {
-	Source, Publication, Events, Checkpoint, Git, Runtime, Meter bool
+	Source, Publication, Events, Checkpoint, Git, Runtime, Meter, History bool
 }
 
 func (c Changes) Pyramid() bool {
@@ -47,7 +49,7 @@ func (c Changes) Pyramid() bool {
 
 type revision struct {
 	pyramid.Revision
-	source, publication, events, checkpoint, meter [32]byte
+	source, publication, events, checkpoint, meter, history [32]byte
 }
 
 func (r revision) changes(old revision, first bool, in Inputs) Changes {
@@ -58,6 +60,7 @@ func (r revision) changes(old revision, first bool, in Inputs) Changes {
 		Checkpoint:  in.CheckpointDir != "" && (first || r.Workspace != old.Workspace || r.checkpoint != old.checkpoint),
 		Git:         first || r.Git != old.Git,
 		Runtime:     in.Runtime != "" && (first || r.Runtime != old.Runtime),
+		History:     in.ProbeHistory != nil && (first || r.history != old.history),
 		Meter:       in.MeterDir != "" && (first || r.meter != old.meter),
 	}
 }
@@ -99,6 +102,12 @@ func (h *Binding[T]) probe(ctx context.Context) (revision, []target, error) {
 		}
 		f.budget = min(maxTargets, len(f.targets)+tree.watches)
 		err := f.scan(tree.path, tree.stamp, tree.limit, tree.skip)
+		if err != nil {
+			return v, nil, err
+		}
+	}
+	if in.ProbeHistory != nil {
+		v.history, err = in.ProbeHistory(ctx)
 		if err != nil {
 			return v, nil, err
 		}

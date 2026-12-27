@@ -35,6 +35,8 @@ func Known(n int64) Count { return Count{n, true} }
 // Identity contains only explicit, private join keys. Attempt is a workflow
 // launch, distinct from both a host turn and a host request retry.
 type Identity struct {
+	// ModelKey checks exact host/receipt agreement when both provide a model.
+	ModelKey                               string `json:"-"`
 	PlanID, Attempt, TurnID, Session, Task string
 	Phase, Role                            string
 }
@@ -54,8 +56,11 @@ type Evidence struct {
 	Number int
 	// PartialEstimate preserves a known input subtotal when output was not recorded.
 	PartialEstimate bool
-	// SharedTurn marks a verified receipt whose host turn has another owner.
-	SharedTurn                                          bool
+	// SharedTurn marks a host turn with more than one possible owner.
+	SharedTurn bool
+	// Disputed keeps a measured subtotal out of workflow attribution.
+	Disputed                                            bool
+	Model                                               string
 	Input, Output, CachedInput, ReasoningOutput, Tokens Count
 }
 
@@ -89,6 +94,7 @@ type Report struct {
 	ByPhase    map[string]Summary `json:"by_phase"`
 	ByRole     map[string]Summary `json:"by_role"`
 	BySession  map[string]Summary `json:"by_session"`
+	ByModel    map[string]Summary `json:"-"`
 	BySource   map[string]Summary `json:"by_source"`
 	Unassigned map[string]Summary `json:"unassigned"`
 	Excluded   map[string]int64   `json:"excluded"`

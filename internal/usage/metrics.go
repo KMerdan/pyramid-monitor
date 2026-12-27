@@ -77,3 +77,39 @@ func Metrics(r ledger.Report) map[string]Metric {
 	}
 	return out
 }
+
+// ObservedMetrics extends the fixed v1 keys for online publications. A
+// missing measurement cannot establish a zero. With measured evidence,
+// the partition describes only the observed subtotal, even when partial.
+func ObservedMetrics(r ledger.Report) map[string]Metric {
+	out := Metrics(r)
+	t := r.Total
+	if t.Measured == nil {
+		return out
+	}
+	var unassigned int64
+	if n := r.ByPhase["unclassified"].Measured; n != nil {
+		unassigned = *n
+	}
+	linked := *t.Measured - unassigned
+	partial := t.Coverage == "partial"
+	out["pyramid_tokens"] = amount(&linked, partial, "incomplete")
+	if out["unassigned_tokens"].Value == nil {
+		out["unassigned_tokens"] = amount(&unassigned, partial, "incomplete")
+	}
+	out["input_tokens"] = amount(t.Input, t.Missing["input"] > 0, "incomplete")
+	out["output_tokens"] = amount(t.Output, t.Missing["output"] > 0, "incomplete")
+	out["cached_input_tokens"] = amount(t.CachedInput, t.Missing["cached_input"] > 0, "incomplete")
+	out["reasoning_output_tokens"] = amount(t.ReasoningOutput, t.Missing["reasoning_output"] > 0, "incomplete")
+	for _, provider := range []string{"codex", "claude", "opencode"} {
+		if b := r.BySource[provider]; b.Measured != nil {
+			out["provider."+provider] = measured(b, "incomplete")
+		}
+	}
+	for model, b := range r.ByModel {
+		if b.Measured != nil && ledger.ModelGroup(model) == model {
+			out["model."+model] = measured(b, "incomplete")
+		}
+	}
+	return out
+}

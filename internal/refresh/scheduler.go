@@ -242,13 +242,14 @@ func (h *Binding[T]) poll(last Snapshot[T]) (*T, error) {
 	var prev *T
 	if !first {
 		prev = &last.Value
-		if !changed.Pyramid() && !changed.Meter {
+		if !changed.Pyramid() && !changed.Meter && !changed.History {
 			if !last.Stale {
 				return nil, nil
 			}
 			// An interrupted probe can leave us stale even with matching stamps.
 			changed.Source = true
 			changed.Meter = h.inputs.MeterDir != ""
+			changed.History = h.inputs.ProbeHistory != nil
 		}
 	}
 	value, err := h.read(ctx, changed, prev)

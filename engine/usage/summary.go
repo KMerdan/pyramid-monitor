@@ -3,6 +3,7 @@ package usage
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"strings"
 )
 
 const unclassified = "unclassified"
@@ -38,8 +39,9 @@ func sessionLabel(e Evidence) string {
 func source(e Evidence) string {
 	switch e.Kind {
 	case Request, Turn:
-		if e.Source == "codex" {
-			return "codex"
+		switch e.Source {
+		case "codex", "claude", "opencode":
+			return e.Source
 		}
 		return "host"
 	default:
@@ -196,4 +198,31 @@ func (d dimension) summaries() map[string]Summary {
 		out[name] = b.summary()
 	}
 	return out
+}
+
+// ModelKey is a private comparison key, distinct from the public family.
+func ModelKey(model string) string {
+	if model == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(model))
+	return hex.EncodeToString(sum[:])
+}
+
+// ModelGroup is deliberately finite. A user-defined model or endpoint name
+// must never become a client metric, identifier or label.
+func ModelGroup(name string) string {
+	name = strings.ToLower(name)
+	for _, family := range []string{"claude-opus", "claude-sonnet", "claude-haiku", "gpt-5", "gpt-4", "gemini", "deepseek", "qwen"} {
+		if name == family || strings.HasPrefix(name, family+"-") || strings.HasPrefix(name, family+".") {
+			if family == "gpt-5" && strings.Contains(name, "codex") {
+				return "gpt-5-codex"
+			}
+			return family
+		}
+	}
+	if name == "" || name == "unknown" {
+		return "unknown"
+	}
+	return "other"
 }

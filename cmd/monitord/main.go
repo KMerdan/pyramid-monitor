@@ -19,6 +19,7 @@ const usage = `usage: monitord check
        monitord register -root ABSOLUTE_ROOT [-metadata NAME] [-plain]
        monitord serve -grant ID=ABSOLUTE_ROOT [-grant ID=ABSOLUTE_ROOT ...] [-revoke-on-hup]
                       [-runtime DIR -python FILE -checkpoints DIR [-receipts]] [-codex-home DIR]
+           [-codex-sessions DIR] [-claude-projects DIR] [-opencode-db FILE]
        monitord preflight -grant ID=ABSOLUTE_ROOT [-grant ID=ABSOLUTE_ROOT ...]
        monitord revoke -worktree ID
        monitord delete -worktree ID`

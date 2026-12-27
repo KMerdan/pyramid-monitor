@@ -5,6 +5,7 @@ import (
 	"flag"
 	"time"
 
+	"github.com/KMerdan/pyramid-monitor/adapter/history"
 	collector "github.com/KMerdan/pyramid-monitor/internal/live"
 	"github.com/KMerdan/pyramid-monitor/internal/service"
 	"github.com/KMerdan/pyramid-monitor/internal/store"
@@ -16,6 +17,12 @@ import (
 type sourceOptions struct{ collector.Options }
 
 func (o *sourceOptions) flags(fs *flag.FlagSet) {
+	for name, kind := range map[string]string{"codex-sessions": "codex", "claude-projects": "claude", "opencode-db": "opencode"} {
+		fs.Func(name, "explicitly approved local history source (repeatable)", func(path string) error {
+			o.History = append(o.History, history.Source{Kind: kind, Path: path})
+			return nil
+		})
+	}
 	fs.StringVar(&o.Runtime, "runtime", "", "trusted Pyramid Task 5.3.0 directory")
 	fs.StringVar(&o.Python, "python", "", "absolute trusted interpreter")
 	fs.StringVar(&o.CheckpointDir, "checkpoints", "", "private checkpoint base")
@@ -23,7 +30,7 @@ func (o *sourceOptions) flags(fs *flag.FlagSet) {
 	fs.StringVar(&o.Account, "codex-home", "", "explicitly approved Orca Codex account for these grants")
 }
 func (o sourceOptions) open(ctx context.Context, regs []*store.Registration) (service.Source, func(), error) {
-	if o.Options == (collector.Options{}) {
+	if len(o.History) == 0 && o.Account == "" && o.Runtime == "" && o.Python == "" && o.CheckpointDir == "" && !o.Receipts {
 		return historySource{}, func() {}, nil
 	}
 	return collector.Open(ctx, regs, o.Options)

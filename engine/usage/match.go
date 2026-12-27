@@ -9,7 +9,7 @@ func merge(dst *Identity, src Identity) bool {
 		}
 		return b == "" || *a == b
 	}
-	return fill(&dst.PlanID, src.PlanID) && fill(&dst.Attempt, src.Attempt) &&
+	return fill(&dst.ModelKey, src.ModelKey) && fill(&dst.PlanID, src.PlanID) && fill(&dst.Attempt, src.Attempt) &&
 		fill(&dst.TurnID, src.TurnID) && fill(&dst.Session, src.Session) &&
 		fill(&dst.Task, src.Task) && fill(&dst.Phase, src.Phase) && fill(&dst.Role, src.Role)
 }
@@ -134,6 +134,8 @@ type counters struct {
 }
 
 func (c *counters) observe(e Evidence) {
+	c.conflict = c.conflict || e.Disputed
+	c.shared = c.shared || e.SharedTurn
 	if e.Kind == Turn {
 		c.hasTurn = true
 	} else {

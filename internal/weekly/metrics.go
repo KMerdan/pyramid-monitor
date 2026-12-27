@@ -104,7 +104,11 @@ func (p Publication) metrics(a weekly.Activity, u ledger.Report, gaps int) (map[
 		excluded += uint64(n)
 	}
 	m["usage.excluded"] = known(excluded)
-	for k, q := range usage.Metrics(u) {
+	metrics := usage.Metrics
+	if p.ReplaceHost {
+		metrics = usage.ObservedMetrics
+	}
+	for k, q := range metrics(u) {
 		if p.MeterIssues || p.Rejected > 0 {
 			if q.Value != nil {
 				q.State = "partial"

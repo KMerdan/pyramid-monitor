@@ -6,9 +6,11 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"slices"
 	"time"
 
 	"github.com/KMerdan/pyramid-monitor/adapter/codex"
+	"github.com/KMerdan/pyramid-monitor/adapter/history"
 	"github.com/KMerdan/pyramid-monitor/adapter/pyramid"
 	ledger "github.com/KMerdan/pyramid-monitor/engine/usage"
 	"github.com/KMerdan/pyramid-monitor/internal/ingest"
@@ -21,10 +23,14 @@ import (
 )
 
 type Options struct {
+	History                                 []history.Source
 	Runtime, Python, CheckpointDir, Account string
 	Receipts                                bool
 }
 type sample struct {
+	history       *history.View
+	host          []ledger.Evidence
+	incomplete    bool
 	insights      *insights.Details
 	native        pyramid.Snapshot
 	counters      []codex.Record
@@ -43,8 +49,23 @@ func Open(parent context.Context, regs []*store.Registration, opts Options) (ser
 }
 func start(parent context.Context, regs []*store.Registration, opts Options, cfg refresh.Config) (service.Source, func(), error) {
 	native := opts.Runtime != ""
-	if len(regs) == 0 || native != (opts.Python != "") || native != (opts.CheckpointDir != "") || !native && (opts.Receipts || opts.Account == "") {
+	if len(regs) == 0 || native != (opts.Python != "") || native != (opts.CheckpointDir != "") || !native && (opts.Receipts || opts.Account == "" && len(opts.History) == 0) {
 		return nil, nil, errors.New("choose a complete trusted runtime or an approved local counter scope")
+	}
+	var catalog *history.Collector
+	if len(opts.History) > 0 {
+		projects := map[string]string{}
+		for _, r := range regs {
+			if r == nil || r.Check(parent) != nil || projects[r.Root()] != "" {
+				return nil, nil, store.ErrScope
+			}
+			projects[r.Root()] = r.ID()
+		}
+		var err error
+		catalog, err = history.New(opts.History, projects)
+		if err != nil {
+			return nil, nil, err
+		}
 	}
 	sched, err := refresh.New[sample](cfg)
 	if err != nil {
@@ -59,6 +80,23 @@ func start(parent context.Context, regs []*store.Registration, opts Options, cfg
 			return nil, nil, store.ErrScope
 		}
 		in := refresh.Inputs{Python: opts.Python, Runtime: opts.Runtime, CheckpointDir: opts.CheckpointDir}
+		// Probes and the read run serially on this binding. The scheduler
+		// rechecks the stamp before committing an immutable publication.
+		var scoped history.View
+		if catalog != nil {
+			go func() {
+				select {
+				case <-reg.Done():
+					catalog.Forget(reg.ID())
+				case <-ctx.Done():
+				}
+			}()
+			in.ProbeHistory = func(ctx context.Context) ([32]byte, error) {
+				view, err := catalog.Scan(ctx, reg.ID())
+				scoped = view
+				return view.Stamp, err
+			}
+		}
 		meter := codex.Scope{WorktreeID: reg.ID(), Checkout: reg.Root(), AccountHome: opts.Account}
 		if opts.Account != "" {
 			in.MeterDir, err = meter.Location()
@@ -95,9 +133,29 @@ func start(parent context.Context, regs []*store.Registration, opts Options, cfg
 					}
 				}
 			}
+			if catalog != nil {
+				snapshot := scoped
+				out.history = &snapshot
+			}
 			out.observed = time.Now().UTC()
-			err := out.prepare(ctx, reg.ID())
-			return out, err
+			if err := out.prepare(ctx, reg.ID()); err != nil {
+				return sample{}, err
+			}
+			// These flags describe enabled inputs, even when none of the
+			// selected accounts has a matching request in this checkout.
+			for _, src := range opts.History {
+				out.metrics["history."+src.Kind] = known(1)
+			}
+			if opts.Account != "" {
+				out.metrics["meter.codex"] = known(1)
+			}
+			if opts.Receipts {
+				out.metrics["meter.receipts"] = known(1)
+			}
+			if out.incomplete {
+				out.metrics["meter.incomplete"] = known(1)
+			}
+			return out, nil
 		}
 		commit := func(ctx context.Context, v *sample) error {
 			if err := ingest.Publication(ctx, reg, v.native.Observations, v.counters); err != nil {
@@ -130,8 +188,7 @@ func (v *sample) prepare(ctx context.Context, id string) error {
 			m[k] = service.Metric{State: x.State, Value: x.Value, Reason: x.Reason}
 		}
 	}
-	evidence := make([]ledger.Evidence, 0, len(v.counters)+len(v.native.Usage))
-	evidence = append(evidence, v.native.Usage...)
+	host := make([]ledger.Evidence, 0, len(v.counters))
 	for _, r := range v.counters {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -140,14 +197,21 @@ func (v *sample) prepare(ctx context.Context, id string) error {
 		if err != nil {
 			return err
 		}
-		evidence = append(evidence, e)
+		host = append(host, e)
 	}
+	var partial bool
+	if v.history != nil {
+		host, partial = v.history.Reconcile(host)
+	}
+	v.host = host
+	v.incomplete = partial || v.issues.Invalid+v.issues.Conflicts > 0
+	evidence := append(slices.Clone(v.native.Usage), host...)
 	report, err := usage.Analyze(id, v.native.Context.PlanID, nil, time.Time{}, time.Time{}, v.observed, evidence...)
 	if err != nil {
 		return err
 	}
-	for k, x := range usage.Metrics(report) {
-		if v.issues.Invalid+v.issues.Conflicts > 0 {
+	for k, x := range usage.ObservedMetrics(report) {
+		if v.incomplete {
 			x.Reason = "incomplete"
 			if v.issues.Conflicts > 0 {
 				x.Reason = "conflict"
@@ -158,7 +222,7 @@ func (v *sample) prepare(ctx context.Context, id string) error {
 		}
 		m[k] = service.Metric{State: x.State, Value: x.Value, Reason: x.Reason}
 	}
-	describeUsage(detail, report, v.issues.Invalid+v.issues.Conflicts > 0)
+	describeUsage(detail, report, v.incomplete)
 	v.insights = detail
 	v.metrics = m
 	return nil

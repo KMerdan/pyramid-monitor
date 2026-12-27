@@ -35,6 +35,9 @@ worktrees. Every grant using this reader requires a Git checkout with pinned
 
 - Add `-receipts` to include supported local Pyramid usage evidence. Counts
   alone cannot identify a persona or phase.
+- Supply [explicit local history paths](../../adapter/history/) to include
+  ordinary Codex, Claude Code or OpenCode activity in snapshots and reports.
+  These inputs also work without the runtime or request hook.
 - Add `-codex-home "$APPROVED_ACCOUNT_HOME"` to scan per-checkout counters
   for one [explicitly selected account](../../adapter/codex/). This option
   also works alone. It never installs a hook or searches for accounts.

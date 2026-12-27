@@ -88,3 +88,16 @@ func TestSerialOperationsAndOwnedPlist(t *testing.T) {
 		t.Fatal("altered unrelated file")
 	}
 }
+
+func TestHistorySourcesAreExplicitAndRepeatable(t *testing.T) {
+	grant := strings.Repeat("1", 32) + "=/checkout"
+	args := []string{"-grant", grant, "-codex-sessions", "/one", "-codex-sessions", "/two", "-claude-projects", "/three", "-opencode-db", "/four.db"}
+	if !validArgs(args) {
+		t.Fatal("distinct roots rejected")
+	}
+	for _, path := range []string{"relative", "/one", "/one/../two"} {
+		if validArgs(append(args, "-codex-sessions", path)) {
+			t.Fatal("invalid path accepted")
+		}
+	}
+}
