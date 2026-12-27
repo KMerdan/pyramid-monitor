@@ -3,7 +3,7 @@
 set -eu
 export GOWORK=off
 go version
-unformatted=$(gofmt -l cmd engine internal)
+unformatted=$(gofmt -l adapter cmd engine internal)
 if [ -n "$unformatted" ]; then
     printf 'Run gofmt on:\n%s\n' "$unformatted" >&2
     exit 1

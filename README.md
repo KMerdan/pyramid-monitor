@@ -6,6 +6,8 @@ self-check for the daemon executable.
 
 [Delivery board](https://github.com/users/KMerdan/projects/4/views/5) · [Ready work](https://github.com/users/KMerdan/projects/4/views/3) · [Issues](https://github.com/KMerdan/pyramid-monitor/issues)
 
+See [optional Codex counters](adapter/codex/) for installation, trust, privacy and removal.
+
 ## Run the example
 
 Use Go 1.25 or newer. The module has no third-party runtime dependencies.

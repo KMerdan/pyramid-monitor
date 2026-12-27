@@ -20,6 +20,8 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
+      - name: Exercise optional hook with disposable accounts
+        run: python -B -m unittest discover -s adapter/codex/hook -v
       - name: Test the frame codec and handoff
         env:
           GO111MODULE: 'off'
