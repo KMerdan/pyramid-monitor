@@ -14,14 +14,16 @@ import (
 
 	"github.com/KMerdan/pyramid-monitor/internal/store"
 	"github.com/KMerdan/pyramid-monitor/protocol"
+	"github.com/KMerdan/pyramid-monitor/protocol/insights"
 )
 
 // Derive the hand-calculated protocol fixture from real store publications.
 type testSource struct {
-	active atomic.Int32
-	mu     sync.Mutex
-	gate   chan struct{}
-	hints  chan chan struct{}
+	details *insights.Details
+	active  atomic.Int32
+	mu      sync.Mutex
+	gate    chan struct{}
+	hints   chan chan struct{}
 }
 
 func (s *testSource) block() <-chan struct{} {
@@ -46,7 +48,7 @@ func (s *testSource) Snapshot(ctx context.Context, r *store.Registration) (Snaps
 		return Snapshot{}, err
 	}
 	count, zero, measured := uint64(view.Events), uint64(0), uint64(140)
-	return Snapshot{Cursor: view.Cursor, AsOf: time.Date(2026, 12, 27, 0, 0, int(count), 0, time.UTC), Freshness: "current", Metrics: map[string]Metric{
+	return Snapshot{Insights: s.details, Cursor: view.Cursor, AsOf: time.Date(2026, 12, 27, 0, 0, int(count), 0, time.UTC), Freshness: "current", Metrics: map[string]Metric{
 		"implemented": {State: "known", Value: &count}, "failed": {State: "known", Value: &zero},
 		"measured_tokens": {State: "partial", Value: &measured, Reason: "incomplete"},
 		"coverage":        {State: "unavailable", Reason: "no_evidence"},
@@ -253,4 +255,23 @@ func subscribe(t *testing.T, c net.Conn, r *store.Registration, cursor string) s
 		t.Fatalf("unexpected subscription result: %s", reply)
 	}
 	return body.str("subscription_id")
+}
+
+func TestNegotiatedSnapshotDetails(t *testing.T) {
+	f := newFixture(t)
+	f.src.details = &insights.Details{Plan: "PLAN-001"}
+	f.start(t, f.a)
+	for _, minor := range []int{0, 1, 42} {
+		c := f.dial(t)
+		hello := rpc(t, c, "hello", map[string]any{"major": 1, "minor": minor})
+		if string(decode(hello["result"])["minor"]) != fmt.Sprint(min(minor, 1)) {
+			t.Fatal("incorrect minor negotiation")
+		}
+		reply := rpc(t, c, "snapshot", map[string]any{"worktree_id": f.a.ID()})
+		data := decode(reply["result"])
+		if data.str("kind") != "snapshot" || (minor == 0) != (data["insights"] == nil) || minor > 0 && decode(data["insights"]).str("plan") != "PLAN-001" {
+			t.Fatal("invalid details", data)
+		}
+		c.Close()
+	}
 }

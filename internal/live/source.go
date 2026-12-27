@@ -17,6 +17,7 @@ import (
 	"github.com/KMerdan/pyramid-monitor/internal/service"
 	"github.com/KMerdan/pyramid-monitor/internal/store"
 	"github.com/KMerdan/pyramid-monitor/internal/usage"
+	"github.com/KMerdan/pyramid-monitor/protocol/insights"
 )
 
 type Options struct {
@@ -24,6 +25,7 @@ type Options struct {
 	Receipts                                bool
 }
 type sample struct {
+	insights *insights.Details
 	native   pyramid.Snapshot
 	counters []codex.Record
 	issues   codex.Report
@@ -111,11 +113,13 @@ func start(parent context.Context, regs []*store.Registration, opts Options, cfg
 
 func (v *sample) prepare(ctx context.Context, id string) error {
 	m := map[string]service.Metric{}
+	detail := &insights.Details{}
 	if v.native.WorktreeID != "" {
 		report, err := quality.Analyze(v.native, v.observed)
 		if err != nil {
 			return err
 		}
+		describe(detail, m, v.native, report)
 		for k, x := range report.Metrics {
 			m[k] = service.Metric{State: x.State, Value: x.Value, Reason: x.Reason}
 		}
@@ -148,6 +152,8 @@ func (v *sample) prepare(ctx context.Context, id string) error {
 		}
 		m[k] = service.Metric{State: x.State, Value: x.Value, Reason: x.Reason}
 	}
+	describeUsage(detail, report, v.issues.Invalid+v.issues.Conflicts > 0)
+	v.insights = detail
 	v.metrics = m
 	return nil
 }
@@ -161,9 +167,10 @@ func (s *source) Snapshot(ctx context.Context, r *store.Registration) (service.S
 	if err != nil {
 		return service.Snapshot{}, err
 	}
-	out := service.Snapshot{Cursor: snap.Cursor, AsOf: snap.Value.observed, Freshness: "current", Metrics: snap.Value.metrics}
+	out := service.Snapshot{Cursor: snap.Cursor, AsOf: snap.Value.observed, Freshness: "current", Metrics: snap.Value.metrics, Insights: snap.Value.insights}
 	if snap.Stale {
 		out.Freshness = "stale"
+		out.Insights = nil
 		out.Metrics = maps.Clone(out.Metrics)
 		for _, key := range []string{"current_proof", "released", "linked_revision", "coverage_bp"} {
 			if _, ok := out.Metrics[key]; ok {

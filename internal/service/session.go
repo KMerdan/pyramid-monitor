@@ -30,6 +30,7 @@ type session struct {
 	pending   map[string]*call
 
 	// Owned by the one dispatch/writer goroutine.
+	minor   uint16
 	hello   bool
 	grant   *grant
 	sub     string
@@ -177,11 +178,15 @@ func (c *session) handle(ctx context.Context, r request) (any, *fault) {
 			return nil, invalidRequest
 		}
 		c.hello = true
+		c.minor = r.minor
 		caps := []string{"snapshot", "subscribe"}
+		if c.minor >= 1 {
+			caps = append(caps, "insights")
+		}
 		if _, ok := c.server.source.(Reporter); ok {
 			caps = append(caps, "report")
 		}
-		return map[string]any{"kind": "hello", "major": 1, "minor": 0, "capabilities": append(caps, "cancel")}, nil
+		return map[string]any{"kind": "hello", "major": 1, "minor": c.minor, "capabilities": append(caps, "cancel")}, nil
 	}
 	if !c.hello {
 		return nil, invalidRequest
@@ -236,6 +241,11 @@ func (c *session) handle(ctx context.Context, r request) (any, *fault) {
 	}
 	if err != nil {
 		return nil, failure(err)
+	}
+	// Never extend an older frame, a windowed report or a stale
+	// publication with current recommendations.
+	if c.minor == 0 || out.Kind != "snapshot" || out.Freshness != "current" {
+		out.Insights = nil
 	}
 	out.AsOf = out.AsOf.UTC()
 	if !out.valid() {

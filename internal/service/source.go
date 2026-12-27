@@ -8,6 +8,7 @@ import (
 	_ "time/tzdata"
 
 	"github.com/KMerdan/pyramid-monitor/internal/store"
+	"github.com/KMerdan/pyramid-monitor/protocol/insights"
 )
 
 // Source returns immutable snapshots from an already approved registration.
@@ -52,6 +53,7 @@ func (w Window) Bounds() (time.Time, time.Time, bool) {
 }
 
 type Snapshot struct {
+	Insights  *insights.Details `json:"insights,omitempty"`
 	Cursor    string            `json:"cursor"`
 	AsOf      time.Time         `json:"as_of"`
 	Freshness string            `json:"freshness"`

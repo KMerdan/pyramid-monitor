@@ -119,3 +119,34 @@ python3 -B protocol/test_contract.py -v
 The Go tests run offline, including before the engine module lands. They replay
 single-byte and combined-frame input. The Python client independently validates
 the schemas, message sequence, error cases, project boundaries and resubscription.
+
+## Optional v1.1 snapshot details
+
+Offer minor 1 or greater and require the negotiated `insights` capability
+before accepting the optional `insights` object on a current snapshot.
+Version 1.0 peers and reports retain the original shape. During stale
+delivery discard recommendations and current proof. All detail belongs
+to the same scope and cursor as the metrics.
+
+- `plan` and task references are numbered display labels or local aliases.
+  `branch` and `commit` are twelve-hex references at observation time.
+  They cannot link an old verdict to current source. A client can match
+  its already known local branch to the prefix of SHA-256 of the Git HEAD
+  symbolic reference. No branch names travel over the socket.
+- `action` describes the observed frontier. A saved handoff, its optional
+  categorized next step and any authorized role or deadline are historical.
+  Missing source checks, gate outcomes and verification are unknown.
+  `audit` is the latest recorded outcome. `joint` requires explicit evidence.
+- `events` carries up to five recent scoped changes. `series` provides
+  separate phase, role and per-snapshot session views. Never add series
+  to another dimension, estimates or retained-document counts. Omitted
+  amounts are unavailable. Zero is explicit. Session numbers are positions
+  within this snapshot only. `hiddenSessions` counts sessions beyond 16.
+  `unclassified` includes unresolved work. Only a role with explicit outcome
+  evidence can carry a success numerator and sample denominator.
+- `implemented` uses `executable` as its denominator, `verified` uses `primary`.
+  `declared` is criteria presence. `recorded_passes` over `gates` is history.
+  A future authoritative coverage adapter can supply `covered_lines`,
+  `total_lines`, `threshold_bp`, `tracing_bp`, `evidence_bp`, `qa_passed`,
+  `qa_failed` and `qa_skipped` independently. Ratios use basis points.
+  Current 5.3.0 reads leave unavailable facts absent.

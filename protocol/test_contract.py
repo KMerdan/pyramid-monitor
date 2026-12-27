@@ -166,6 +166,20 @@ class Client:
 
 
 class Contracts(unittest.TestCase):
+    def test_snapshot_insights(self):
+        snapshot = json.loads((EXAMPLES / "orca.jsonl").read_text().splitlines()[3])
+        detail = {"plan": "PLAN-001", "action": "batch", "revision": 7, "gate": "unavailable",
+                  "series": [{"dimension": "session", "label": "1", "measured": 100}]}
+        snapshot["result"]["insights"] = detail
+        RPC.validate(snapshot)
+        for invalid in ({"plan": "/private/path"}, {"owner": "somebody"},
+                        {"gate": "pending"}, {"actor": "hidden"}, {"sourceCheck": "approved"},
+                        {"series": [{"dimension": "session", "label": "actual-identifier"}]},
+                        {"series": [{"dimension": "phase", "label": "audit", "measured": -1}]}):
+            snapshot["result"]["insights"] = invalid
+            with self.assertRaises(ValidationError):
+                RPC.validate(snapshot)
+
     def test_observations(self):
         seen = set()
         for fixture in ("ci", "pyramid"):
