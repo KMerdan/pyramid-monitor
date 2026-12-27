@@ -197,10 +197,30 @@ func (s *Scheduler[T]) worker() {
 
 var errMoved = errors.New("source changed during refresh")
 
+// The plan can rotate in place without changing the registered directory.
+// Remove the previous plan as soon as its replacement is observed, even if
+// the next read is slow or fails. Only the binding's worker sees revision.
+func (h *Binding[T]) withdrawPriorPlan(seen revision) bool {
+	if seen.Workspace == "" || h.revision.Workspace == "" || seen.Workspace == h.revision.Workspace {
+		return false
+	}
+	h.s.mu.Lock()
+	defer h.s.mu.Unlock()
+	if h.ctx.Err() == nil && !h.current.CheckedAt.IsZero() {
+		h.current = Snapshot[T]{}
+		close(h.changed)
+		h.changed = make(chan struct{})
+	}
+	return true
+}
+
 func (h *Binding[T]) poll(last Snapshot[T]) (*T, error) {
 	ctx, cancel := context.WithTimeout(h.ctx, h.s.cfg.Timeout)
 	defer cancel()
 	before, targets, err := h.probe(ctx)
+	if h.withdrawPriorPlan(before) {
+		last = Snapshot[T]{}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -228,6 +248,7 @@ func (h *Binding[T]) poll(last Snapshot[T]) (*T, error) {
 			}
 			// An interrupted probe can leave us stale even with matching stamps.
 			changed.Source = true
+			changed.Meter = h.inputs.MeterDir != ""
 		}
 	}
 	value, err := h.read(ctx, changed, prev)
@@ -235,6 +256,7 @@ func (h *Binding[T]) poll(last Snapshot[T]) (*T, error) {
 		return nil, err
 	}
 	after, _, err := h.probe(ctx)
+	h.withdrawPriorPlan(after)
 	if err != nil {
 		return nil, err
 	}
