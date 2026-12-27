@@ -1,0 +1,111 @@
+//go:build integration
+
+package pyramid
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"testing"
+)
+
+// Only the fixture builder can mutate this synthetic project. It runs in a
+// disposable home with empty Git templates and all usage recording disabled.
+func fixtureCLI(t *testing.T, cfg Config, command string, args ...string) []byte {
+	t.Helper()
+	argv := []string{"-E", "-s", "-S", "-B", filepath.Join(cfg.Runtime, "scripts/pyramid.py"), command, "--project", cfg.Root}
+	argv = append(argv, args...)
+	cmd := exec.CommandContext(t.Context(), cfg.Python, append(argv, "--json")...)
+	cmd.Dir = cfg.Runtime
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + filepath.Dir(cfg.Root), "PYRAMID_CHECKPOINT_DIR=" + cfg.CheckpointDir,
+		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_OPTIONAL_LOCKS=0", "PYRAMID_USAGE=off"}
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("fixture %s failed: %v", command, err)
+	}
+	return out
+}
+
+func TestReleasedCLI(t *testing.T) {
+	for _, example := range []struct{ asset, mode string }{
+		{"example-plan.json", "legacy-unbound"},
+		{"example-harness-plan.json", "candidate-bound"},
+	} {
+		t.Run(example.mode, func(t *testing.T) {
+			cfg := disposable(t)
+			cfg.Runtime, cfg.Python = os.Getenv("PYRAMID_TEST_RUNTIME"), os.Getenv("PYRAMID_TEST_PYTHON")
+			if !canonical(cfg.Runtime) || !filepath.IsAbs(cfg.Python) {
+				t.Fatal("provide a trusted PYRAMID_TEST_RUNTIME and PYRAMID_TEST_PYTHON")
+			}
+			asset := func(name string) string { return filepath.Join(cfg.Runtime, "assets", name) }
+			fixtureCLI(t, cfg, "create", "--mode", "greenfield", "--actor", "planner", "--plan", asset(example.asset))
+			log := &trace{cfg: cfg, t: t}
+			r := log.reader()
+			active := log.poll(r, 4)
+			if active.Lifecycle != "active" || active.VerificationMode != example.mode || active.Context.GraphVersion != 1 ||
+				!slices.Equal(active.Current.Ready, []string{"RESEARCH-101"}) || !slices.Equal(active.Current.Serial, active.Current.Ready) ||
+				active.Current.CoverageGate != "unconfirmed" || len(active.Observations) != 1 || active.Observations[0].Type != "pyramid.plan.created" {
+				t.Fatal("active projection differs from example")
+			}
+			var nativeStatus struct {
+				Context                         nativeContext
+				Ready, Working, Paused, Blocked []string
+				Gates                           []Gate
+			}
+			must(t, json.Unmarshal(fixtureCLI(t, cfg, "inspect", "--status", "--full"), &nativeStatus))
+			if active.Context != nativeStatus.Context.value() || !slices.Equal(active.Current.Ready, nativeStatus.Ready) ||
+				!slices.Equal(active.Current.Blocked, nativeStatus.Blocked) || !slices.Equal(active.RecordedGates, nativeStatus.Gates) {
+				t.Fatal("native status mismatch")
+			}
+			if example.mode != "legacy-unbound" {
+				fixtureCLI(t, cfg, "take", "--actor", "fixture", "--node", "RESEARCH-101")
+				fixtureCLI(t, cfg, "update", "--actor", "fixture", "--node", "RESEARCH-101", "--status", "blocked", "--reason", "synthetic")
+				blocked := log.poll(r, 5)
+				if !slices.Contains(blocked.Current.Blocked, "RESEARCH-101") || len(blocked.Continuations) != 1 || blocked.Continuations[0].Execution != "working" {
+					t.Fatal("blocked execution lost its continuation")
+				}
+				t.Logf("5.3.0 active/blocked: %d CLI queries, %d Git reads including bind, unchanged inventories", len(log.calls), log.git)
+				return
+			}
+			fixtureCLI(t, cfg, "archive", "--actor", "planner", "--reason", "synthetic")
+			if got := log.poll(r, 2); got.Lifecycle != "archived" || len(got.Current.Ready) != 0 {
+				t.Fatal("archive still actionable")
+			}
+			fixtureCLI(t, cfg, "restore", "--actor", "planner", "--reason", "synthetic", "--archive", "PLAN-001")
+			restored := log.poll(r, 4)
+			if restored.Context.GraphVersion != 3 || restored.Lifecycle != "active" || !slices.Equal(restored.Current.Ready, active.Current.Ready) ||
+				len(restored.Observations) != 3 || restored.Observations[2].Type != "pyramid.plan.restored" {
+				t.Fatal("restore mismatch")
+			}
+
+			fixtureCLI(t, cfg, "take", "--actor", "fixture", "--node", "RESEARCH-101")
+			working := log.poll(r, 5)
+			if len(working.Continuations) != 1 || working.Continuations[0].SavedCheckpoint {
+				t.Fatal("unexpected working checkpoint")
+			}
+			var detail struct{ Nodes []struct{ Guard string } }
+			must(t, json.Unmarshal(fixtureCLI(t, cfg, "inspect", "--continuation", "RESEARCH-101"), &detail))
+			delta := filepath.Join(filepath.Dir(cfg.Root), "delta.json")
+			write(t, delta, `{"summary":"PRIVATE","recommended_first_action":"PRIVATE"}`)
+			fixtureCLI(t, cfg, "checkpoint", "--actor", "fixture", "--node", "RESEARCH-101", "--expected-guard", detail.Nodes[0].Guard, "--delta", delta)
+			saved := log.poll(r, 5)
+			if saved.Context != working.Context || !saved.Continuations[0].SavedCheckpoint {
+				t.Fatal("missed independent checkpoint")
+			}
+			fixtureCLI(t, cfg, "pause", "--actor", "fixture", "--node", "RESEARCH-101", "--reason", "hold", "--handoff", asset("example-handoff-draft.json"))
+			paused := log.poll(r, 5)
+			if paused.Context.GraphVersion != 5 || !slices.Equal(paused.Current.Paused, []string{"RESEARCH-101"}) ||
+				!slices.Equal(paused.Continuations, []Continuation{{"RESEARCH-101", "paused", true, true, "unknown"}}) {
+				t.Fatal("pause mismatch")
+			}
+			write(t, filepath.Join(cfg.Root, "tracked"), "edited without publishing a graph or checkpoint\n")
+			changed := log.poll(r, 5)
+			if paused.Context != changed.Context || !slices.Equal(paused.Continuations, changed.Continuations) {
+				t.Fatal("source comparison incorrectly confirmed")
+			}
+			t.Logf("5.3.0 active/archive/restore/working/checkpoint/pause/edit: %d CLI queries, %d Git reads including bind, unchanged inventories", len(log.calls), log.git)
+		})
+	}
+}
