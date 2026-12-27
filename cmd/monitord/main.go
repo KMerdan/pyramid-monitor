@@ -17,6 +17,7 @@ import (
 const usage = `usage: monitord check
        monitord register -root ABSOLUTE_ROOT [-metadata NAME] [-plain]
        monitord serve -grant ID=ABSOLUTE_ROOT [-grant ID=ABSOLUTE_ROOT ...] [-revoke-on-hup]
+                      [-runtime DIR -python FILE -checkpoints DIR [-receipts]] [-codex-home DIR]
        monitord revoke -worktree ID`
 
 func check() error {

@@ -11,10 +11,10 @@ fi
 
 # Keep the deterministic engine's import boundary explicit. Changes to this
 # list must be reviewed alongside the new import.
-imports=$(go list -f '{{range .Imports}}{{println .}}{{end}}' ./engine)
+imports=$(go list -f '{{range .Imports}}{{println .}}{{end}}' ./engine/...)
 for pkg in $imports; do
     case "$pkg" in
-        errors|fmt|strings|time) ;;
+        crypto/sha256|encoding/hex|encoding/json|errors|fmt|regexp|slices|strings|time|github.com/KMerdan/pyramid-monitor/engine) ;;
         *) echo "unexpected engine dependency: $pkg" >&2; exit 1 ;;
     esac
 done
@@ -27,7 +27,25 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 CGO_ENABLED=0 go build -trimpath -o "$tmp/monitor" ./cmd/monitor
 CGO_ENABLED=0 go build -trimpath -o "$tmp/monitord" ./cmd/monitord
+CGO_ENABLED=0 go build -trimpath -o "$tmp/monitor-junit" ./cmd/monitor-junit
 "$tmp/monitord" check
+
+mkdir "$tmp/ci"
+cp testdata/junit/alpha.xml testdata/junit/retry.xml testdata/junit/beta.xml "$tmp/ci/"
+(
+    cd "$tmp/ci"
+    export PATH=/no-external-programs HOME="$tmp/ci"
+    "$tmp/monitor-junit" alpha 2026-01-01T13:00:00Z \
+        11 1 2026-01-01T10:00:00Z alpha.xml \
+        11 1 2026-01-01T10:00:00Z alpha.xml \
+        11 2 2026-01-01T11:00:00Z retry.xml > "$tmp/alpha"
+    "$tmp/monitor-junit" beta 2026-01-01T13:00:00Z \
+        11 1 2026-01-01T10:00:00Z beta.xml > "$tmp/beta"
+)
+grep -q '"observations":6,"replays":1' "$tmp/alpha"
+grep -q '"failure_delta":-1' "$tmp/alpha"
+grep -q '"observations":3,"replays":0' "$tmp/beta"
+test "$(find "$tmp/ci" -mindepth 1 | wc -l)" -eq 3
 
 # Replay in an otherwise empty directory. The CLI has no external commands
 # available on PATH, and even its home directory is synthetic.

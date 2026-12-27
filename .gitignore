@@ -1,6 +1,7 @@
 /bin/
 /monitor
 /monitord
+/monitor-junit
 /*.test
 /coverage.out
 .DS_Store

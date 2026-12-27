@@ -17,6 +17,39 @@ separate `-grant ID=ABSOLUTE_ROOT` for each registration to serve. Startup
 resumes only those explicit bindings. A changed checkout requires a new
 approval. Neither a saved ID alone nor a discovery entry can enroll a root.
 
+### Select sources
+
+With no source options, the service reads previously committed history.
+To refresh live, use the same registered ID and root in this command
+instead of the history-only `serve` invocation above.
+
+```sh
+bin/monitord serve -grant "$id=$root" \
+  -runtime "$PYRAMID_RUNTIME" -python "$PYTHON" -checkpoints "$PYRAMID_CHECKPOINT_DIR"
+```
+
+Supply absolute paths to a trusted Pyramid Task 5.3.0 installation, its
+interpreter and the private checkpoint base. Keep all three outside served
+worktrees. Every grant using this reader requires a Git checkout with pinned
+`.pyramid` metadata. Optional settings apply to the full list of grants.
+
+- Add `-receipts` to include supported local Pyramid usage evidence. Counts
+  alone cannot identify a persona or phase.
+- Add `-codex-home "$APPROVED_ACCOUNT_HOME"` to scan per-checkout counters
+  for one [explicitly selected account](../../adapter/codex/). This option
+  also works alone. It never installs a hook or searches for accounts.
+  A missing ledger leaves measured usage unavailable.
+- The [collector](../live/) combines one [shared refresh](../refresh/) with
+  [quality](../../engine/quality/) and [usage](../../engine/usage/) analysis.
+  Current reads use authorized sources. Only accepted v1 observations enter
+  durable history. Receipt joins and private counter subsets stay local.
+  A failed refresh marks a previous reading stale and hides current proof.
+  Replacing the plan invalidates its previous reading.
+- Live sources offer snapshot and subscription only. A weekly analysis
+  requires separate calendar and evidence handling.
+
+### Read a snapshot
+
 In another terminal set `id` to the printed ID. The CLI needs no desktop
 application. Each result occupies one line of JSON.
 

@@ -1,8 +1,8 @@
 # Pyramid Monitor
 
-Analyze the activity of one worktree from normalized observations. The first
-milestone ships an offline command, a deterministic Go package and a startup
-self-check for the daemon executable.
+Monitor several authorized worktrees with a per-user daemon. The CLI and
+desktop clients share one snapshot per worktree over a local Unix socket.
+The analysis engine also accepts offline observations and JUnit XML.
 
 [Delivery board](https://github.com/users/KMerdan/projects/4/views/5) · [Ready work](https://github.com/users/KMerdan/projects/4/views/3) · [Issues](https://github.com/KMerdan/pyramid-monitor/issues)
 
@@ -11,18 +11,17 @@ self-check for the daemon executable.
 - [Read Pyramid Task 5.3.0](adapter/pyramid/) with a trusted runtime and bounded queries.
 - [Register an authorized worktree](internal/store/) and persist its history in a private SQLite database.
 - [Collect optional Codex counters](adapter/codex/) with explicit account selection and a separate trust step.
-
-These packages can be embedded independently. Continuous scheduling and the
-live socket service are tracked in [M05](https://github.com/KMerdan/pyramid-monitor/issues/5)
-and [M06](https://github.com/KMerdan/pyramid-monitor/issues/6).
+- [Stream a local snapshot](internal/service/) from the [shared scheduler](internal/refresh/).
+- Inspect [quality and progress](engine/quality/) and [usage attribution](engine/usage/).
+- [Replay JUnit reports](adapter/junit/) independently of Git, Pyramid and Orca.
 
 ## Run the example
 
-Use Go 1.25 or newer. The offline commands use only the Go standard library.
-Building the optional store requires the pinned pure-Go SQLite driver and
-system packages in `go.mod`. Run `go mod download` to populate a fresh cache
-before running all checks offline.
-Both commands build without cgo. Verification with the race detector also
+Use Go 1.25 or newer. The daemon and its CLI use the pinned pure-Go SQLite
+driver and system packages in `go.mod`. Run `go mod download` to populate
+a fresh cache before running all checks offline. The standalone JUnit command
+uses only the standard library and the local Go module.
+All three commands build without cgo. Verification with the race detector
 requires cgo and a C compiler on a supported host.
 
 ```sh
@@ -40,10 +39,10 @@ JSON result on standard output. A malformed fixture or an inconsistent event
 produces a diagnostic on standard error and exits with code 1. The command
 does not start a service, discover repositories or write state.
 
-`monitord check` verifies the engine in memory and exits. Long-running service
-mode remains unavailable until scoped registration, scheduling and
-[local IPC](https://github.com/KMerdan/pyramid-monitor/issues/6) are implemented.
-Neither command installs a background process.
+`monitord check` verifies the engine in memory and exits. For live results
+follow the [registration and collector setup](internal/service/README.md).
+The service runs in the foreground until stopped. No command installs
+a background service or automatically authorizes a checkout.
 
 ## Reproduce the result
 
@@ -91,19 +90,19 @@ boundaries, use the same time zone rules across machines.
 | [engine](engine/) | Analyze caller-supplied, versioned observations and an explicit clock and interval. Keep host discovery, storage, source I/O and network access outside this package. |
 | [internal/offline](internal/offline/) | Decode and validate the normalized fixture format. |
 | [monitor](cmd/monitor/) | Parse CLI arguments, load time zone rules, read input and serialize results. |
-| [monitord](cmd/monitord/) | Run the startup check. Future service work adds bounded scheduling, local SQLite WAL storage and a per-user socket. |
+| [monitord](cmd/monitord/) | Register worktrees, schedule authorized collectors, persist observations and serve scoped snapshots. |
 
 [Pyramid Task](https://github.com/KMerdan/pyramid-task) owns its full workflow,
 estimates, evidence, native tools and verdicts. Monitor cannot launch agents,
 run project tests or write a task verdict. The [Orca client](https://github.com/KMerdan/pyramid-monitor-orca)
-will consume scoped analysis responses. Event counts measure activity only.
+consumes scoped analysis responses. Event counts measure activity only.
 They cannot establish model usage, test coverage or acceptance.
 
 ## Verify
 
 Run `sh scripts/verify.sh` from the repository root. The macOS and Linux CI
 jobs run this same script. It checks formatting and engine imports, runs vet,
-unit and race tests, builds both binaries, compares file and stdin replays,
+unit and race tests, builds all three commands, compares file and stdin replays,
 and checks that rejected input leaves the fixture directory unchanged.
 
 Use synthetic fixtures and independent expected values. Keep source data,
