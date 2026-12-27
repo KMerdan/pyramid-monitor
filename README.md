@@ -6,11 +6,22 @@ self-check for the daemon executable.
 
 [Delivery board](https://github.com/users/KMerdan/projects/4/views/5) · [Ready work](https://github.com/users/KMerdan/projects/4/views/3) · [Issues](https://github.com/KMerdan/pyramid-monitor/issues)
 
-See [optional Codex counters](adapter/codex/) for installation, trust, privacy and removal.
+## Local integrations
+
+- [Read Pyramid Task 5.3.0](adapter/pyramid/) with a trusted runtime and bounded queries.
+- [Register an authorized worktree](internal/store/) and persist its history in a private SQLite database.
+- [Collect optional Codex counters](adapter/codex/) with explicit account selection and a separate trust step.
+
+These packages can be embedded independently. Continuous scheduling and the
+live socket service are tracked in [M05](https://github.com/KMerdan/pyramid-monitor/issues/5)
+and [M06](https://github.com/KMerdan/pyramid-monitor/issues/6).
 
 ## Run the example
 
-Use Go 1.25 or newer. The module has no third-party runtime dependencies.
+Use Go 1.25 or newer. The offline commands use only the Go standard library.
+Building the optional store requires the pinned pure-Go SQLite driver and
+system packages in `go.mod`. Run `go mod download` to populate a fresh cache
+before running all checks offline.
 Both commands build without cgo. Verification with the race detector also
 requires cgo and a C compiler on a supported host.
 

@@ -268,50 +268,48 @@ func (r Record) Observation(worktreeID string) (json.RawMessage, error) {
 	})
 }
 
-// Import passes one consistent snapshot to a durable, idempotent sink. It must
-// commit the scoped (worktree, source, ID) with the observation and return true
-// only on a new insertion. Retry the same scope after interruption. No file is
-// removed, modified or acknowledged before the receiver has committed.
-func Import(ctx context.Context, scope Scope, accept func(context.Context, string, Record) (bool, error)) (Report, error) {
+// Scan validates a bounded ledger before delivery. Identity conflicts within
+// the same scan are excluded regardless of directory iteration order.
+func Scan(ctx context.Context, scope Scope) ([]Record, Report, error) {
 	var out Report
 	folder, err := scope.folder()
-	if err != nil || accept == nil {
-		return out, ErrScope
+	if err != nil {
+		return nil, out, ErrScope
 	}
 	info, err := os.Lstat(folder)
 	if os.IsNotExist(err) {
-		return out, nil
+		return nil, out, nil
 	}
 	if err != nil || !info.IsDir() || !private(info) || !canonical(folder) {
-		return out, ErrScope
+		return nil, out, ErrScope
 	}
 	root, err := os.OpenRoot(folder)
 	if err != nil {
-		return out, ErrScope
+		return nil, out, ErrScope
 	}
 	defer root.Close()
 	dir, err := root.Open(".")
 	if err != nil {
-		return out, ErrScope
+		return nil, out, ErrScope
 	}
 	defer dir.Close()
 	actual, err := dir.Stat()
 	if err != nil || !os.SameFile(info, actual) || !private(actual) {
-		return out, ErrScope
+		return nil, out, ErrScope
 	}
 	names, err := dir.Readdirnames(maxEntries + 1)
 	if err != nil && err != io.EOF {
-		return out, ErrScope
+		return nil, out, ErrScope
 	}
 	if len(names) > maxEntries {
-		return out, ErrLimit
+		return nil, out, ErrLimit
 	}
 	slices.Sort(names)
 	records := make(map[string]Record)
 	order := make([]string, 0)
 	for _, name := range names {
 		if err := ctx.Err(); err != nil {
-			return out, err
+			return nil, out, err
 		}
 		if !strings.HasSuffix(name, ".json") {
 			continue
@@ -331,13 +329,30 @@ func Import(ctx context.Context, scope Scope, accept func(context.Context, strin
 		order = append(order, row.ID)
 		records[row.ID] = row
 	}
+	rows := make([]Record, 0, len(order))
 	for _, id := range order {
+		if row := records[id]; row.ID != "" {
+			rows = append(rows, row)
+		}
+	}
+	return rows, out, ctx.Err()
+}
+
+// Import passes one consistent snapshot to a durable, idempotent sink. It must
+// commit the scoped (worktree, source, ID) with the observation and return true
+// only on a new insertion. Retry the same scope after interruption. No file is
+// removed, modified or acknowledged before the receiver has committed.
+func Import(ctx context.Context, scope Scope, accept func(context.Context, string, Record) (bool, error)) (Report, error) {
+	if accept == nil {
+		return Report{}, ErrScope
+	}
+	rows, out, err := Scan(ctx, scope)
+	if err != nil {
+		return out, err
+	}
+	for _, row := range rows {
 		if err := ctx.Err(); err != nil {
 			return out, err
-		}
-		row := records[id]
-		if row.ID == "" {
-			continue
 		}
 		inserted, err := accept(ctx, scope.WorktreeID, row)
 		if err != nil {

@@ -21,7 +21,9 @@ jobs:
         with:
           python-version: '3.12'
       - name: Exercise optional hook with disposable accounts
-        run: python -B -m unittest discover -s adapter/codex/hook -v
+        run: |
+          python -B -m unittest discover -s adapter/codex/hook -v
+          go test -race -tags hooktest ./internal/ingest
       - name: Test the frame codec and handoff
         env:
           GO111MODULE: 'off'

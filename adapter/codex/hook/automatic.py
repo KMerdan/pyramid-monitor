@@ -14,6 +14,7 @@ from pathlib import Path
 
 NAME = "Pyramid Monitor · Codex usage"
 EVENT = "PostModelRequest"
+SILENT = " >/dev/null 2>&1 || :; fi"
 
 
 def account():
@@ -58,7 +59,7 @@ def guard(home):
     return (
         'if [ "$CODEX_HOME" = '
         + shlex.quote(str(home))
-        + ' ] && [ -n "$ORCA_AGENT_SESSION_ID" ]; then exec '
+        + ' ] && [ -n "$ORCA_AGENT_SESSION_ID" ]; then '
     )
 
 
@@ -72,8 +73,11 @@ def managed(group, directory):
         return False
     command = hook.get("command", "")
     prefix = guard(directory.parent)
-    if command.startswith(prefix) and command.endswith("; fi"):
-        command = command[len(prefix) : -4]
+    if command.startswith(prefix) and command.endswith(SILENT):
+        command = command[len(prefix) : -len(SILENT)]
+    elif command.startswith(prefix + "exec ") and command.endswith("; fi"):
+        # Upgrade registrations created by the prototype in place.
+        command = command[len(prefix + "exec ") : -4]
     args = shlex.split(command)
     return (
         len(args) == 4
@@ -122,7 +126,7 @@ def configure(home, action, destination, *, preflight=False):
         observer = directory / ("observer-" + hashlib.sha256(code).hexdigest() + ".py")
         private_copy(observer, code)
         command = shlex.join([str(Path(sys.executable).resolve()), "-I", "-B", str(observer)])
-        command = guard(home) + command + "; fi"
+        command = guard(home) + command + SILENT
         group = {
             "hooks": [{"type": "command", "command": command, "timeout": 3, "statusMessage": NAME}]
         }

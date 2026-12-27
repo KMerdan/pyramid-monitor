@@ -24,7 +24,9 @@ def digest(value):
 
 
 def identifier(value):
-    return isinstance(value, str) and 0 < len(value) <= 256 and value.isprintable()
+    return (
+        isinstance(value, str) and 0 < len(value) <= 256 and value.isprintable() and bool(value.strip())
+    )
 
 
 def unique(pairs):
@@ -51,7 +53,9 @@ def parse_request(event):
         return
     # Each event is one request, not a cumulative turn counter. Replays
     # must resolve to the same filename even across concurrent handlers.
-    if identifier(event.get("response_id")):
+    if event.get("response_id") is not None:
+        if not identifier(event["response_id"]):
+            return
         request = digest(["response", event["response_id"]])
     else:
         attempt = event.get("attempt_number")

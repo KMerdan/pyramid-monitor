@@ -89,7 +89,7 @@ class AutomaticTests(unittest.TestCase):
         self.assertEqual(len(hooks["PostModelRequest"]), 2)
         command = shlex.split(hooks["PostModelRequest"][1]["hooks"][0]["command"])
         self.assertEqual(
-            Path(command[-2].removesuffix(";")).read_bytes(), (HERE / "observe.py").read_bytes()
+            Path(command[command.index("-B") + 1]).read_bytes(), (HERE / "observe.py").read_bytes()
         )
         self.setup_command("disable")
         self.assertEqual(json.loads(self.hooks.read_bytes()), original)
@@ -340,6 +340,45 @@ class AutomaticTests(unittest.TestCase):
         (self.home / ".local").touch()
         invoke(data)
         self.assertFalse(self.store.exists())
+
+    def test_malformed_identity_does_not_fall_back_to_a_second_key(self):
+        base = event(self.checkout)
+        observe.collect(base, "session", self.store)
+        for patch in (
+            {"turn_id": "  "},
+            {"response_id": ""},
+            {"response_id": []},
+            {"response_id": False},
+            {"response_id": " " * 5},
+            {"response_id": "a" * 257},
+        ):
+            self.assertIsNone(observe.parse_request({**base, **patch}))
+            observe.collect({**base, **patch}, "session", self.store)
+        self.assertEqual(len(list(self.store.glob("*/*.json"))), 1)
+
+    def test_upgrade_legacy_command_and_tolerate_missing_observer(self):
+        self.setup_command("enable")
+        current = self.hooks.read_text()
+        legacy = current.replace("; then ", "; then exec ").replace(" >/dev/null 2>&1 || :; fi", "; fi")
+        self.assertNotEqual(current, legacy)
+        self.hooks.write_text(legacy)
+        self.setup_command("enable")
+        self.assertEqual(self.hooks.read_text(), current)
+        script = next((self.account / "pyramid-monitor").glob("observer-*.py"))
+        script.unlink()
+        cmd = json.loads(current)["hooks"]["PostModelRequest"][0]["hooks"][0]["command"]
+        proc = subprocess.run(
+            ["/bin/sh", "-c", cmd],
+            check=True,
+            env=dict(self.env, ORCA_AGENT_SESSION_ID="orca"),
+            input=json.dumps(event(self.checkout)).encode(),
+            timeout=10,
+            capture_output=True,
+        )
+        self.assertEqual(proc.stdout + proc.stderr, b"")
+        self.assertFalse(self.store.exists())
+        self.setup_command("disable")
+        self.assertEqual(self.setup_command("status"), b"absent\n")
 
     def test_reused_directory_has_a_distinct_ledger(self):
         data = event(self.checkout)

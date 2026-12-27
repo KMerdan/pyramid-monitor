@@ -37,11 +37,14 @@ The bounded Go reader accepts private flat JSON files up to 4 KiB each. It rejec
 
 An explicit legacy scope with no account selection reads the old `~/.local/state/pyramid-task/orca-monitor-v1/<path-hash>` ledger in place. It cannot prove the former account or checkout instance. Confirm that ownership separately before importing. Legacy cumulative turn totals are reconciliation evidence and must never be summed with request totals. The wire projection carries only opaque keys, source, timestamps and input/output counts. Session attribution and phase matching are tracked in [M08](https://github.com/KMerdan/pyramid-monitor/issues/8).
 
+The service integration at `internal/ingest.Counters` takes a live worktree registration and the separate account choice. It checks the grant again on each bounded SQLite commit. A replay of the same ledger leaves the published cursor unchanged. Revoking access stops import. Use `disable` separately to stop the offline observer.
+
 ## Verify locally
 
 ```sh
 python3 -B -m unittest discover -s adapter/codex/hook -v
 go test -race ./adapter/codex
+go test -race -tags hooktest ./internal/ingest
 ```
 
 All fixture accounts and diagnostics are synthetic. No running Codex, live hook installation or trust grant is needed.
