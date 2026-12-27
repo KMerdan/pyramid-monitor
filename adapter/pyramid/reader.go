@@ -115,6 +115,12 @@ func (r *Reader) Read(ctx context.Context, observedAt time.Time) (Snapshot, erro
 		return Snapshot{}, err
 	}
 	view.WorktreeID = r.config.WorktreeID
+	view.Revision = revisionOf(start)
+	if view.Progress != nil {
+		if err := r.criteria(&view); err != nil {
+			return Snapshot{}, err
+		}
+	}
 	view.Observations, err = r.events(ctx, start, observedAt.UTC())
 	if err != nil {
 		return Snapshot{}, err

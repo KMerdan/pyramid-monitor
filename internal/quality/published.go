@@ -1,0 +1,34 @@
+// Package quality translates one validated native publication. The engine
+// does not import an adapter or perform source I/O.
+package quality
+
+import (
+	"strings"
+	"time"
+
+	"github.com/KMerdan/pyramid-monitor/adapter/pyramid"
+	q "github.com/KMerdan/pyramid-monitor/engine/quality"
+)
+
+func Analyze(p pyramid.Snapshot, observed time.Time) (q.Report, error) {
+	c := q.Current{
+		Scope: q.Scope{Worktree: p.WorktreeID, Plan: p.Context.PlanID, Context: p.Context.ContextID, BranchKey: p.Revision.BranchKey, Commit: p.Revision.Commit, Revision: p.Context.PlanRevision, Version: p.Context.GraphVersion},
+		At:    observed.UTC(), Blocked: uint64(len(p.Current.Blocked)),
+	}
+	if g := p.Progress; g != nil {
+		c.Progress = &q.Progress{Implemented: q.Fraction{Part: g.Implemented, Total: g.Executable}, Verified: q.Fraction{Part: g.Verified, Total: g.Primary}}
+		c.Criteria = &q.Fraction{Part: g.WithCriteria, Total: g.Executable}
+	}
+	var events []q.Event
+	for _, x := range p.Observations {
+		if x.Schema != "monitor-observation-v1" || x.Source != "pyramid.core" || x.Provenance.Basis != "published" || x.Provenance.Adapter != "pyramid" ||
+			!strings.HasPrefix(x.Type, "pyramid.") {
+			return q.Report{}, q.ErrInput
+		}
+		events = append(events, q.Event{
+			Reference: q.Reference{Worktree: x.WorktreeID, Plan: x.Pyramid.PlanID, Context: x.Pyramid.ContextID, Revision: x.Pyramid.PlanRevision, Version: x.Pyramid.GraphVersion, ID: x.ID, OccurredAt: x.Time, ObservedAt: x.ObservedAt},
+			Kind:      strings.TrimPrefix(x.Type, "pyramid."), Subject: x.Data.Subject,
+		})
+	}
+	return q.Analyze(c, events)
+}

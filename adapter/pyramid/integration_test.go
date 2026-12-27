@@ -44,6 +44,9 @@ func TestReleasedCLI(t *testing.T) {
 			log := &trace{cfg: cfg, t: t}
 			r := log.reader()
 			active := log.poll(r, 4)
+			if active.Progress == nil || active.Progress.Primary == 0 || active.Progress.Executable == 0 || active.Progress.Implemented != 0 || active.Progress.WithCriteria > active.Progress.Executable || active.Revision.Commit == "" || active.Revision.BranchKey == "" {
+				t.Fatal("incomplete delivery evidence")
+			}
 			if active.Lifecycle != "active" || active.VerificationMode != example.mode || active.Context.GraphVersion != 1 ||
 				!slices.Equal(active.Current.Ready, []string{"RESEARCH-101"}) || !slices.Equal(active.Current.Serial, active.Current.Ready) ||
 				active.Current.CoverageGate != "unconfirmed" || len(active.Observations) != 1 || active.Observations[0].Type != "pyramid.plan.created" {
