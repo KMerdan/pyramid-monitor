@@ -22,7 +22,7 @@ Use Go 1.25 or newer. The daemon and its CLI use the pinned pure-Go SQLite
 driver and system packages in `go.mod`. Run `go mod download` to populate
 a fresh cache before running all checks offline. The standalone JUnit command
 uses only the standard library and the local Go module.
-All three commands build without cgo. Verification with the race detector
+All four commands build without cgo. Verification with the race detector
 requires cgo and a C compiler on a supported host.
 
 ```sh
@@ -42,8 +42,14 @@ does not start a service, discover repositories or write state.
 
 `monitord check` verifies the engine in memory and exits. For live results
 follow the [registration and collector setup](internal/service/README.md).
-The service runs in the foreground until stopped. No command installs
-a background service or automatically authorizes a checkout.
+The service runs in the foreground by default. For optional macOS login
+startup, use the [per-user package](packaging/macos/). Only an explicit
+`monitorctl install` creates a LaunchAgent. Each worktree still requires
+authorization. Clients can opt into v1.1 [snapshot details](protocol/insights/)
+for workflow, quality and usage. The CLI keeps the v1.0 baseline.
+
+See [end-to-end measurements](qualification/) for the multi-worktree
+workload, budgets, limitations and measured regressions.
 
 ## Reproduce the result
 

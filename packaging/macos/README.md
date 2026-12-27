@@ -115,7 +115,9 @@ copy. Verify grants, available space and schema support. Recover using a
 compatible build. Do not downgrade SQLite pragmas, delete a history or
 restore an older registry over newer revocations to force startup.
 
-These builds negotiate local protocol 1.0 and support registry schema 1
+The printed protocol 1.0 is the compatibility baseline. A client offering
+1.1 can also receive optional snapshot details from the daemon.
+These builds support registry schema 1
 and history schemas 1 and 2. The compatible history migration to schema 2
 is transactional. Rollback changes binaries only. Check protocol and on-disk
 compatibility before a future major upgrade. A pinned v1 watch retries after
