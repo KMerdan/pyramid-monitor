@@ -1,25 +1,47 @@
-// Command monitor analyzes a normalized fixture without connecting to a service.
+// Command monitor analyzes offline fixtures or reads a scoped local stream.
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 	_ "time/tzdata"
 
 	"github.com/KMerdan/pyramid-monitor/engine"
 	"github.com/KMerdan/pyramid-monitor/internal/offline"
+	"github.com/KMerdan/pyramid-monitor/internal/service"
 )
 
-const usage = "usage: monitor analyze -input FILE|- -as-of UTC_TIMESTAMP -zone IANA_ZONE -start YYYY-MM-DD -end YYYY-MM-DD"
+const usage = `usage: monitor analyze -input FILE|- -as-of UTC_TIMESTAMP -zone IANA_ZONE -start YYYY-MM-DD -end YYYY-MM-DD
+       monitor snapshot -worktree ID
+       monitor watch -worktree ID`
 
 func run(args []string, stdin io.Reader, stdout io.Writer) error {
 	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
 		_, err := fmt.Fprintln(stdout, usage)
+		return err
+	}
+	if len(args) != 0 && (args[0] == "snapshot" || args[0] == "watch") {
+		if len(args) != 3 || args[1] != "-worktree" {
+			return errors.New(usage)
+		}
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return errors.New("private service directory unavailable")
+		}
+		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer cancel()
+		err = service.Consume(ctx, home, args[2], args[0] == "watch", stdout)
+		if errors.Is(err, context.Canceled) {
+			return nil
+		}
 		return err
 	}
 	if len(args) == 0 || args[0] != "analyze" {
