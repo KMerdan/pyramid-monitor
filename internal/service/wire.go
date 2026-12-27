@@ -81,6 +81,7 @@ func decode(raw json.RawMessage) object {
 }
 
 type request struct {
+	minor                                 uint16
 	id, method, scope, after, sub, target string
 	window                                Window
 	asOf                                  time.Time
@@ -111,6 +112,7 @@ func parse(raw json.RawMessage) request {
 		var major, minor uint16
 		valid = p.has("major", "minor") && json.Unmarshal(p["major"], &major) == nil &&
 			json.Unmarshal(p["minor"], &minor) == nil && major > 0
+		r.minor = min(minor, 1)
 		if valid && major != 1 {
 			r.issue = unsupportedVersion
 		}

@@ -149,6 +149,123 @@
         {"properties": {"state": {"const": "unavailable"}, "value": {"type": "null"}}, "required": ["reason"]}
       ]
     },
+    "insights": {
+      "type": "object",
+      "additionalProperties": false,
+      "if": {"required": ["action"], "properties": {"action": {"const": "resume"}}},
+      "then": {
+        "required": ["sourceCheck", "handoff", "task", "savedTask"],
+        "properties": {"sourceCheck": {"const": "current"}, "handoff": {"minimum": 1}}
+      },
+      "properties": {
+        "lifecycle": {"enum": ["active", "paused", "archived", "completed"]},
+        "action": {"enum": ["batch", "serial", "working", "resolve", "paused", "resume", "review", "close", "waiting", "complete", "archived"]},
+        "blocker": {"enum": ["conflict", "prerequisite", "capacity", "blocked", "unknown"]},
+        "review": {"enum": ["ready", "waiting", "unknown"]},
+        "sourceCheck": {"enum": ["unknown", "current", "stale"]},
+        "savedNext": {"enum": ["resume", "verify", "resolve", "review"]},
+        "owner": {"enum": ["planner", "executor", "tester", "advisor", "auditor"]},
+        "gate": {"enum": ["disabled", "not_applicable", "unavailable", "stale", "failed", "passed"]},
+        "scope": {"enum": ["changed_lines", "project_lines"]},
+        "joint": {"enum": ["absent", "waiting", "failed", "passed", "unavailable"]},
+        "verification": {"enum": ["pending", "passed", "failed", "unavailable"]},
+        "returned": {"enum": ["received", "pending", "unavailable"]},
+        "audit": {"enum": ["pending", "passed", "failed", "unavailable"]},
+        "plan": {"type": "string", "pattern": "^[A-Z][A-Z0-9]{0,23}-[A-Z0-9]{1,24}$"},
+        "task": {"type": "string", "pattern": "^[A-Z][A-Z0-9]{0,23}-[A-Z0-9]{1,24}$"},
+        "related": {"type": "string", "pattern": "^[A-Z][A-Z0-9]{0,23}-[A-Z0-9]{1,24}$"},
+        "savedTask": {"type": "string", "pattern": "^[A-Z][A-Z0-9]{0,23}-[A-Z0-9]{1,24}$"},
+        "affected": {"type": "string", "pattern": "^[A-Z][A-Z0-9]{0,23}-[A-Z0-9]{1,24}$"},
+        "proof": {"type": "string", "pattern": "^[A-Z][A-Z0-9]{0,23}-[A-Z0-9]{1,24}$"},
+        "commit": {"type": "string", "pattern": "^[a-f0-9]{12}$"},
+        "branch": {"type": "string", "pattern": "^[a-f0-9]{12}$"},
+        "revision": {"$ref": "#/$defs/count"},
+        "version": {"$ref": "#/$defs/count"},
+        "checkpoint": {"$ref": "#/$defs/count"},
+        "handoff": {"$ref": "#/$defs/count"},
+        "hiddenSessions": {"$ref": "#/$defs/count"},
+        "deadline": {"$ref": "#/$defs/instant"},
+        "events": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "kind": {"enum": ["plan.created", "plan.replanned", "plan.restored", "plan.archived", "plan.completed", "task.implemented", "task.taken", "task.paused", "task.resumed", "task.reopened", "task.blocked", "audit.pending", "audit.pass", "audit.fail"]},
+              "at": {"$ref": "#/$defs/instant"},
+              "task": {"type": "string", "pattern": "^[A-Z][A-Z0-9]{0,23}-[A-Z0-9]{1,24}$"}
+            },
+            "required": [
+              "kind",
+              "at"
+            ]
+          }
+        },
+        "series": {
+          "type": "array",
+          "maxItems": 33,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "dimension": {"enum": ["phase", "role", "session"]},
+              "label": {
+                "type": "string"
+              },
+              "measured": {"$ref": "#/$defs/count"},
+              "estimated": {"$ref": "#/$defs/count"},
+              "document": {"$ref": "#/$defs/count"},
+              "requests": {"$ref": "#/$defs/count"},
+              "retries": {"$ref": "#/$defs/count"},
+              "attempts": {"$ref": "#/$defs/count"},
+              "successes": {"$ref": "#/$defs/count"},
+              "samples": {"$ref": "#/$defs/count", "minimum": 1},
+              "omitted": {"$ref": "#/$defs/count"},
+              "partial": {
+                "type": "boolean"
+              },
+              "estimatePartial": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "dimension",
+              "label"
+            ],
+            "dependentRequired": {"successes": ["samples"], "samples": ["successes"]},
+            "if": {"anyOf": [{"required": ["attempts"]}, {"required": ["successes"]}, {"required": ["omitted"]}]},
+            "then": {"properties": {"dimension": {"const": "role"}, "label": {"not": {"const": "unclassified"}}}},
+            "oneOf": [
+              {
+                "properties": {
+                  "dimension": {
+                    "const": "phase"
+                  },
+                  "label": {"enum": ["plan", "execute", "test", "audit", "advise", "unclassified"]}
+                }
+              },
+              {
+                "properties": {
+                  "dimension": {
+                    "const": "role"
+                  },
+                  "label": {"enum": ["plan", "execute", "check", "advise", "planner", "executor", "tester", "advisor", "auditor", "unclassified"]}
+                }
+              },
+              {
+                "properties": {
+                  "dimension": {
+                    "const": "session"
+                  },
+                  "label": {"enum": ["unclassified", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"]}
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
     "result": {
       "type": "object",
       "additionalProperties": false,
@@ -171,6 +288,7 @@
           "propertyNames": {"$ref": "#/$defs/key"},
           "additionalProperties": {"$ref": "#/$defs/metric"}
         },
+        "insights": {"$ref": "#/$defs/insights"},
         "extensions": {
           "type": "object", "maxProperties": 16,
           "propertyNames": {"$ref": "#/$defs/key"}, "additionalProperties": {"type": "boolean"}
@@ -189,11 +307,15 @@
         },
         {
           "properties": {"kind": {"enum": ["snapshot", "report"]}},
-          "propertyNames": {"enum": ["kind", "worktree_id", "cursor", "as_of", "freshness", "metrics", "window", "extensions"]},
+          "propertyNames": {"enum": ["kind", "worktree_id", "cursor", "as_of", "freshness", "metrics", "window", "extensions", "insights"]},
           "required": ["worktree_id", "cursor", "as_of", "freshness", "metrics"],
           "if": {"properties": {"kind": {"const": "report"}}},
-          "then": {"required": ["window"]},
-          "else": {"not": {"required": ["window"]}}
+          "then": {"required": ["window"], "not": {"required": ["insights"]}},
+          "else": {
+            "not": {"required": ["window"]},
+            "if": {"required": ["insights"]},
+            "then": {"properties": {"freshness": {"const": "current"}}}
+          }
         }
       ]
     },

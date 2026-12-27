@@ -57,6 +57,14 @@ func Metrics(r ledger.Report) map[string]Metric {
 		"receipts":          observed(s.Receipts),
 		"unassigned_tokens": measured(r.ByPhase["unclassified"], reason),
 	}
+	// Optional subsets of unassigned_tokens. Only the local host deltas
+	// contribute, even when a different plan claims the turn.
+	for _, name := range []string{"shared_turn", "foreign_plan"} {
+		b := r.Unassigned[name]
+		if b.Measured != nil && *b.Measured >= 0 && *b.Measured <= 1<<53-1 {
+			out["unassigned_tokens."+name] = measured(b, "ambiguous")
+		}
+	}
 	series := func(name string, b ledger.Summary) {
 		out["measured_tokens."+name] = measured(b, "incomplete")
 		out["estimated_tokens."+name] = amount(b.Estimated, b.Missing["estimate"] > 0, "incomplete")

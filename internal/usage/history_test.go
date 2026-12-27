@@ -218,3 +218,37 @@ func TestPartialUnassignedAndCoreRoleMetrics(t *testing.T) {
 		t.Fatal("unsafe metric name")
 	}
 }
+
+func TestMeasuredAttributionReasons(t *testing.T) {
+	host := func(id, turn, session string, input, output int64) ledger.Evidence {
+		return ledger.Evidence{WorktreeID: "wt", Source: "codex", ID: id, Kind: ledger.Request, At: fixed,
+			Identity: ledger.Identity{TurnID: turn, Session: session}, Input: ledger.Known(input), Output: ledger.Known(output)}
+	}
+	foreign := ledger.Evidence{WorktreeID: "wt", Source: "core", ID: "foreign", Kind: ledger.Launch, At: fixed,
+		Identity: ledger.Identity{PlanID: "other", TurnID: "second", Attempt: "A", Phase: "test"}}
+	r, err := Analyze("wt", "plan", nil, time.Time{}, time.Time{}, fixed,
+		host("one", "first", "s1", 4, 1), host("two", "first", "s2", 7, 2),
+		foreign, host("third", "second", "s2", 10, 1))
+	must(t, err)
+	r.Unassigned["private"] = r.Total
+	m := Metrics(r)
+	checkMetric(t, m["unassigned_tokens"], "partial", 25, "ambiguous")
+	checkMetric(t, m["unassigned_tokens.shared_turn"], "partial", 14, "ambiguous")
+	checkMetric(t, m["unassigned_tokens.foreign_plan"], "partial", 11, "ambiguous")
+	if _, ok := m["unassigned_tokens.private"]; ok {
+		t.Fatal("unrecognized reason escaped")
+	}
+	for _, value := range []int64{-1, 0, 1 << 53} {
+		r.Unassigned["shared_turn"] = ledger.Summary{Measured: &value}
+		delete(r.Unassigned, "foreign_plan")
+		m = Metrics(r)
+		if _, ok := m["unassigned_tokens.foreign_plan"]; ok {
+			t.Fatal("absent measurement surfaced")
+		}
+		if value == 0 {
+			checkMetric(t, m["unassigned_tokens.shared_turn"], "known", 0, "")
+		} else if _, ok := m["unassigned_tokens.shared_turn"]; ok {
+			t.Fatal("unsafe count surfaced")
+		}
+	}
+}
