@@ -49,3 +49,36 @@ func TestCLIReplayAndMalformedInput(t *testing.T) {
 		}
 	}
 }
+
+func TestRejectedRetryPreservesPriorReport(t *testing.T) {
+	for _, bad := range []string{
+		`<?xml broken?><testsuite><testcase name="private"/></testsuite>`,
+		`<testsuite><testcase name="private" result="unrecognized"/></testsuite>`,
+		`<testsuite><testcase name="private" status="passed" result="failed"/></testsuite>`,
+		`<testsuite><testcase name="private" status="passed"><failure/></testcase></testsuite>`,
+	} {
+		path := filepath.Join(t.TempDir(), "private.xml")
+		if err := os.WriteFile(path, []byte(bad), 0600); err != nil {
+			t.Fatal(err)
+		}
+		args := []string{"alpha", "2026-01-01T13:00:00Z",
+			"run", "one", "2026-01-01T10:00:00Z", "../../testdata/junit/alpha.xml",
+			"run", "two", "2026-01-01T11:00:00Z", path}
+		var b bytes.Buffer
+		if err := run(args, &b); err == nil || strings.Contains(b.String(), "private") {
+			t.Fatal("retry accepted or leaked fixture data")
+		}
+		var out output
+		if err := json.Unmarshal(b.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		if len(out.Diagnostics) != 1 || out.Diagnostics[0].Worktree != "alpha" || out.Diagnostics[0].Index != 2 || out.Diagnostics[0].Code == "" {
+			t.Fatal("missing scoped diagnostic")
+		}
+		r := out.Report
+		if r == nil || len(r.History) != 1 || r.Observations != 3 || r.Replays != 0 || r.Totals.Tests != 3 ||
+			r.Totals.Failed != 1 || r.Totals.Passed != 1 || r.Totals.Skipped != 1 {
+			t.Fatal("rejected retry changed prior results")
+		}
+	}
+}

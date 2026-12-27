@@ -113,11 +113,12 @@ type batch struct {
 	attempt   Attempt
 	rows      []engine.Observation
 	signature string
+	replays   int
 }
 type History struct {
-	worktree       string
-	attempts       map[string]batch
-	count, replays int
+	worktree string
+	attempts map[string]batch
+	count    int
 }
 
 func New(worktree string) (*History, error) {
@@ -169,7 +170,8 @@ func (h *History) Add(s Scope, rows []Observation) error {
 		if prior.signature != signature || !prior.attempt.Time.Equal(a.Time) {
 			return ErrConflict
 		}
-		h.replays++
+		prior.replays++
+		h.attempts[a.Attempt] = prior
 		return nil
 	}
 	for _, prior := range h.attempts {
@@ -180,7 +182,7 @@ func (h *History) Add(s Scope, rows []Observation) error {
 	if len(h.attempts) >= MaxReports || h.count+len(rows) > maxHistory {
 		return ErrLimit
 	}
-	h.attempts[a.Attempt] = batch{a, events, signature}
+	h.attempts[a.Attempt] = batch{attempt: a, rows: events, signature: signature}
 	h.count += len(rows)
 	return nil
 }
@@ -194,12 +196,13 @@ func (h *History) Analyze(w engine.Window) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
-	report := Report{Worktree: h.worktree, Observations: result.EventCount, History: []Attempt{}, Replays: h.replays,
+	report := Report{Worktree: h.worktree, Observations: result.EventCount, History: []Attempt{},
 		Unavailable: map[string]string{"workflow": "unsupported", "agent": "unsupported", "gate": "unsupported", "tokens": "unsupported"}}
 	for _, b := range h.attempts {
 		t := b.attempt.Time
 		if !t.Before(result.Start) && t.Before(result.End) && !t.After(result.AsOf) {
 			report.History = append(report.History, b.attempt)
+			report.Replays += b.replays
 		}
 	}
 	slices.SortFunc(report.History, func(a, b Attempt) int {

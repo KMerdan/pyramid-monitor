@@ -20,7 +20,8 @@ XML file. Retry times for one run must differ so the latest result is clear.
 One invocation is one authorization scope. Supply the complete set of
 attempts for offline replay. A changed report under the same attempt is
 rejected as a conflict. Passing the same report again increments only the
-replay count.
+replay count. Windowed analysis counts replays only for attempts whose
+completion times fall within the requested dates and cutoff.
 
 | Project | Attempt | Passed | Failed | Skipped | Change in failures |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -45,3 +46,20 @@ properties and diagnostic streams. Supplied suite counts must agree. Repeated
 case identities, unsupported elements, directives and truncated documents
 are rejected. Limits per file are 4 MiB, 24 levels and 16,384 cases. An
 invocation accepts up to 128 reports and 65,536 unique observations.
+
+An optional XML declaration must come first and specify version 1.0. It can
+include a UTF-8 encoding and then a standalone flag of `yes` or `no`. Single
+or double quotes are accepted, including Python's
+`<?xml version='1.0' encoding='utf-8'?>`.
+
+Testcase `status`, `result` and `outcome` attributes must agree with each
+other and with child result elements. Unsupported or conflicting markers
+reject the whole attempt. A case with no outcome marker counts as passed.
+
+| Attribute value | Meaning |
+| --- | --- |
+| `passed` | Passed |
+| `failed`, `failure` | Failed, counted as a suite failure |
+| `error` | Failed, counted as a suite error |
+| `skipped`, `notrun`, `disabled`, `suppressed` | Skipped |
+| `run`, `completed` | Execution state only. Child result elements still apply. |
