@@ -134,6 +134,26 @@ against a 250 ms P95 limit. These requests launched zero Python processes.
 The measurements include scope revalidation. The prior worker has no
 equivalent shared snapshot endpoint.
 
+## Integrated client and service check
+
+A second recorded [comparison](integrated.json) uses commit `5d88dc1`,
+including weekly reporting, service packaging and optional v1.1 details.
+It uses the same workload and frozen limits, Go 1.25.0, Python 3.12.13 and
+Node 22.23.2. Compare observers within a run. Local load and toolchains
+vary between runs. The benchmark client uses the v1 baseline.
+
+| Time in ms | Prior worker | Monitor |
+| --- | ---: | ---: |
+| Cold P50 / P95 | 585.889 / 929.806 | 905.263 / 1,418.700 |
+| Steady P50 / P95 | 702.653 / 734.307 | 824.235 / 1,217.569 |
+
+No frozen limit was missed. Monitor was 66% slower at steady P95.
+Its idle host used 1.69% of one core, rising to 4.82% with descendants.
+The prototype host used 0.04%. Monitor used 227 descriptors and the
+prototype used 12. The process trees consumed 28.64 and 31.42 CPU seconds
+respectively. Cache P95 was 26.366 ms. A lost hint took 4,035.531 ms
+to reconcile. Pinned CLI and sidebar interoperability are separate tests.
+
 ## Reproduce
 
 From the repository root, choose a trusted, inspected 5.3.0 installation
@@ -147,6 +167,7 @@ python3 -B qualification/run.py --runtime "$PYRAMID_TEST_RUNTIME" \
   --prototype "$PRIOR_ORCA_SOURCE" --output /tmp/pm14-new.json
 python3 -B qualification/score.py /tmp/pm14-new.json
 python3 -B qualification/score.py qualification/measurements.json
+python3 -B qualification/score.py qualification/integrated.json
 python3 -B -m unittest discover -s qualification -v
 ```
 
