@@ -168,7 +168,7 @@ class Client:
 class Contracts(unittest.TestCase):
     def test_snapshot_insights(self):
         snapshot = json.loads((EXAMPLES / "orca.jsonl").read_text().splitlines()[3])
-        detail = {"plan": "PLAN-001", "action": "batch", "revision": 7, "gate": "unavailable",
+        detail = {"plan": "PLAN-001", "outcome": "OUTCOME-010", "action": "batch", "revision": 7, "gate": "unavailable",
                   "series": [{"dimension": "session", "label": "1", "measured": 100}]}
         handoff = {"action": "resume", "sourceCheck": "current", "task": "TASK-1", "savedTask": "TASK-1", "handoff": 1}
         role = {"dimension": "role", "label": "check"}
@@ -181,7 +181,7 @@ class Contracts(unittest.TestCase):
             with self.assertRaises(ValidationError):
                 RPC.validate(snapshot)
         snapshot["result"]["freshness"] = "current"
-        for invalid in ({"plan": "/private/path"}, {"owner": "somebody"},
+        for invalid in ({"plan": "/private/path"}, {"outcome": "free text"}, {"owner": "somebody"},
                         {"gate": "pending"}, {"actor": "hidden"}, {"sourceCheck": "approved"},
                         {**handoff, "sourceCheck": "stale"}, {**handoff, "handoff": 0}, {"action": "resume"},
                         {"series": [{**role, "successes": 0, "samples": 0}]},

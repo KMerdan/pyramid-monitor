@@ -174,6 +174,7 @@
         "plan": {"type": "string", "pattern": "^[A-Z][A-Z0-9]{0,23}-[A-Z0-9]{1,24}$"},
         "task": {"type": "string", "pattern": "^[A-Z][A-Z0-9]{0,23}-[A-Z0-9]{1,24}$"},
         "related": {"type": "string", "pattern": "^[A-Z][A-Z0-9]{0,23}-[A-Z0-9]{1,24}$"},
+        "outcome": {"type": "string", "pattern": "^[A-Z][A-Z0-9]{0,23}-[A-Z0-9]{1,24}$"},
         "savedTask": {"type": "string", "pattern": "^[A-Z][A-Z0-9]{0,23}-[A-Z0-9]{1,24}$"},
         "affected": {"type": "string", "pattern": "^[A-Z][A-Z0-9]{0,23}-[A-Z0-9]{1,24}$"},
         "proof": {"type": "string", "pattern": "^[A-Z][A-Z0-9]{0,23}-[A-Z0-9]{1,24}$"},

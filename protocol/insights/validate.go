@@ -53,7 +53,7 @@ func (d *Details) Valid() bool {
 		!optional(d.Audit, "pending", "passed", "failed", "unavailable") {
 		return false
 	}
-	if !ref(d.Plan) || !ref(d.Task) || !ref(d.Related) || !ref(d.SavedTask) || !ref(d.Affected) || !ref(d.Proof) ||
+	if !ref(d.Plan) || !ref(d.Outcome) || !ref(d.Task) || !ref(d.Related) || !ref(d.SavedTask) || !ref(d.Affected) || !ref(d.Proof) ||
 		d.Commit != "" && !shortHash.MatchString(d.Commit) || d.Branch != "" && !shortHash.MatchString(d.Branch) ||
 		d.Deadline != "" && !instant(d.Deadline) {
 		return false

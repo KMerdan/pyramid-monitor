@@ -60,7 +60,7 @@ func TestReleasedCLI(t *testing.T) {
 			if active.Progress == nil || active.Progress.Primary == 0 || active.Progress.Executable == 0 || active.Progress.Implemented != 0 || active.Progress.WithCriteria > active.Progress.Executable || active.Revision.Commit == "" || active.Revision.BranchKey == "" {
 				t.Fatal("incomplete delivery evidence")
 			}
-			if active.Lifecycle != "active" || active.VerificationMode != example.mode || active.Context.GraphVersion != 1 ||
+			if active.Current.Holds == nil || len(active.Current.Holds) != 0 || active.Current.Outcome == "" || active.Lifecycle != "active" || active.VerificationMode != example.mode || active.Context.GraphVersion != 1 ||
 				!slices.Equal(active.Current.Ready, []string{"RESEARCH-101"}) || !slices.Equal(active.Current.Serial, active.Current.Ready) ||
 				active.Current.CoverageGate != "unconfirmed" || len(active.Observations) != 1 || active.Observations[0].Type != "pyramid.plan.created" {
 				t.Fatal("active projection differs from example")
@@ -80,7 +80,7 @@ func TestReleasedCLI(t *testing.T) {
 				fixtureCLI(t, cfg, "update", "--actor", "fixture", "--node", "RESEARCH-101", "--status", "blocked", "--reason", "synthetic")
 				blocked := log.poll(r, 5)
 				completePublication(t, blocked)
-				if !slices.Contains(blocked.Current.Blocked, "RESEARCH-101") || len(blocked.Continuations) != 1 || blocked.Continuations[0].Execution != "working" {
+				if !slices.Equal(blocked.Current.Holds, []string{"RESEARCH-101"}) || !slices.Contains(blocked.Current.Blocked, "RESEARCH-101") || len(blocked.Continuations) != 1 || blocked.Continuations[0].Execution != "working" {
 					t.Fatal("blocked execution lost its continuation")
 				}
 				t.Logf("5.3.0 active/blocked: %d CLI queries, %d Git reads including bind, unchanged inventories", len(log.calls), log.git)

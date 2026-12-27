@@ -17,6 +17,7 @@ type Details struct {
 	Returned       string   `json:"returned,omitempty"`
 	Audit          string   `json:"audit,omitempty"`
 	Plan           string   `json:"plan,omitempty"`
+	Outcome        string   `json:"outcome,omitempty"`
 	Task           string   `json:"task,omitempty"`
 	Related        string   `json:"related,omitempty"`
 	SavedTask      string   `json:"savedTask,omitempty"`

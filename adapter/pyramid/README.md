@@ -89,3 +89,12 @@ active, archived, restored, working, checkpointed, paused and edited states of
 the legacy plan. The candidate-bound plan takes 9 queries and 14 Git reads for
 active and blocked states. These totals include binding and exclude fixture
 setup and independent CLI comparisons.
+
+### Explaining readiness
+
+Pyramid 5.3.0 includes both locked dependents and explicit holds in
+`blocked`. Keep that native count. The display can distinguish a hold
+from a waiting dependency using the separate `holds` list. Only its
+node references and the native `outcome` reference are projected.
+A missing list leaves this distinction unknown. Ignore free-form reasons
+and never treat a downstream lock alone as a request to interrupt work.

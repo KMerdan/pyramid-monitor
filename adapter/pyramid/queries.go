@@ -33,6 +33,11 @@ type Snapshot struct {
 }
 
 type Readiness struct {
+	Outcome string
+	// Native status includes waiting dependents in Blocked. Holds identifies
+	// explicit interventions without retaining free-form reasons. A nil
+	// list means this status producer did not supply the distinction.
+	Holds                           []string
 	Ready, Working, Paused, Blocked []string
 	ClosureReady                    bool
 	Focus                           *AuditReadiness
@@ -109,6 +114,8 @@ func (s response) matches(c Context) bool {
 }
 
 type status struct {
+	Outcome  string
+	Holds    []struct{ Node string }
 	Progress *rawProgress
 	response
 	Lifecycle        string
@@ -171,6 +178,27 @@ func project(c Context, query queryFunc) (Snapshot, error) {
 	view := Snapshot{Context: c, Lifecycle: s.Lifecycle, VerificationMode: s.VerificationMode, RecordedGates: s.Gates, Progress: s.Progress.validated(s.Gates)}
 	current := &view.Current
 	*current = Readiness{Ready: s.Ready, Working: s.Working, Paused: s.Paused, Blocked: s.Blocked, ClosureReady: *s.ClosureReady, CoverageGate: "unconfirmed"}
+	if s.Outcome != "" && !key.MatchString(s.Outcome) {
+		return Snapshot{}, ErrInvalid
+	}
+	current.Outcome = s.Outcome
+	if s.Holds != nil {
+		current.Holds = make([]string, 0, len(s.Holds))
+		blocked := make(map[string]bool, len(s.Blocked))
+		for _, id := range s.Blocked {
+			blocked[id] = true
+		}
+		for _, row := range s.Holds {
+			if !key.MatchString(row.Node) {
+				return Snapshot{}, ErrInvalid
+			}
+			// A status hold can also concern a non-executable outcome.
+			if blocked[row.Node] {
+				current.Holds = append(current.Holds, row.Node)
+				delete(blocked, row.Node)
+			}
+		}
+	}
 	if f := s.Focus; f != nil {
 		if !f.consistent(c) || f.GraphVersion == nil {
 			return Snapshot{}, ErrChanged

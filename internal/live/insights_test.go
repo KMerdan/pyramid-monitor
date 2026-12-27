@@ -41,6 +41,29 @@ func TestSnapshotDetailPreservesEvidenceBoundaries(t *testing.T) {
 	}
 }
 
+func TestFrontierPrioritizesInterventionsAndNativeActionsOverLockedDependents(t *testing.T) {
+	for _, tc := range []struct {
+		holds, working, serial []string
+		action, task, blocker  string
+	}{
+		{[]string{}, nil, []string{"TASK-3"}, "serial", "TASK-3", ""},
+		{[]string{}, []string{"TASK-4"}, nil, "working", "TASK-4", ""},
+		{[]string{"TASK-2"}, []string{"TASK-4"}, nil, "resolve", "TASK-2", "blocked"},
+		{[]string{}, nil, nil, "resolve", "TASK-1", "prerequisite"},
+		{nil, nil, nil, "resolve", "TASK-1", "blocked"},
+	} {
+		c := pyramid.Readiness{Outcome: "OUTCOME-010", Holds: tc.holds, Working: tc.working, Serial: tc.serial, Blocked: []string{"TASK-1", "TASK-2"}}
+		d, m := &insights.Details{}, map[string]service.Metric{}
+		describe(d, m, pyramid.Snapshot{Current: c}, quality.Report{})
+		if !d.Valid() || d.Outcome != "OUTCOME-010" || d.Action != tc.action || d.Task != tc.task || d.Blocker != tc.blocker {
+			t.Fatal(d)
+		}
+		if _, ok := m["holds"]; ok != (tc.holds != nil) {
+			t.Fatal(m)
+		}
+	}
+}
+
 func TestFrontierUsesOnlySelectedTaskConflicts(t *testing.T) {
 	conflicts := [][]string{{"TASK-2", "TASK-3"}, {"TASK-1", "TASK-4"}}
 	for _, tc := range []struct {

@@ -18,7 +18,7 @@ func TestBoundedFacts(t *testing.T) {
 		{SavedNext: "shell"}, {Owner: "Alice"}, {Gate: "success"}, {Scope: "project"},
 		{Joint: "unsure"}, {Verification: "no"}, {Returned: "no"}, {Audit: "yes"},
 		{Plan: "plan-1"}, {Task: "/project"}, {Related: "REF"}, {SavedTask: "TASK-1\n"},
-		{Affected: "TASK name"}, {Proof: "file.txt"}, {Branch: "feature/foo"}, {Commit: "deadbeef"},
+		{Outcome: "private path"}, {Affected: "TASK name"}, {Proof: "file.txt"}, {Branch: "feature/foo"}, {Commit: "deadbeef"},
 		{Deadline: "2026-02-29T00:00:00Z"}, {Deadline: "2026-02-03T00:00:00+00:00"},
 		{Deadline: "2026-02-03T00:00:00.1234567890Z"}, {Revision: maxCount + 1}, {HiddenSessions: maxCount + 1},
 		{Events: make([]Event, 6)}, {Series: make([]Series, 34)},

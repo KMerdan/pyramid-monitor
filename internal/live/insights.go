@@ -19,7 +19,7 @@ import (
 
 // Publish conventional numbered plan and task references only. Never
 // forward arbitrary labels, prompts, actor names, checkpoints or Git paths.
-var numbered = regexp.MustCompile("^(PLAN|TASK|RESEARCH|GATE)-[0-9]{1,10}$")
+var numbered = regexp.MustCompile("^(PLAN|OUTCOME|TASK|RESEARCH|GATE)-[0-9]{1,10}$")
 
 func alias(scope, id string) string {
 	if id == "" || numbered.MatchString(id) {
@@ -49,6 +49,10 @@ func describe(d *insights.Details, m map[string]service.Metric, p pyramid.Snapsh
 		m["declared"] = known(g.WithCriteria)
 	}
 	c := p.Current
+	d.Outcome = ref(c.Outcome)
+	if c.Holds != nil {
+		m["holds"] = known(uint64(len(c.Holds)))
+	}
 	m["ready"] = known(uint64(len(c.Ready)))
 	m["working"] = known(uint64(len(c.Working)))
 	m["paused"] = known(uint64(len(c.Paused)))
@@ -74,8 +78,8 @@ func describe(d *insights.Details, m map[string]service.Metric, p pyramid.Snapsh
 		d.Action = "complete"
 	case p.Lifecycle == "archived":
 		d.Action = "archived"
-	case len(c.Blocked) > 0:
-		d.Action, d.Blocker, task = "resolve", "blocked", c.Blocked[0]
+	case len(c.Holds) > 0:
+		d.Action, d.Blocker, task = "resolve", "blocked", c.Holds[0]
 	case c.Focus != nil && c.Focus.Ready:
 		d.Action, task = "review", c.Focus.Target
 	case len(c.Working) > 0:
@@ -87,6 +91,11 @@ func describe(d *insights.Details, m map[string]service.Metric, p pyramid.Snapsh
 		d.Action, task = "serial", c.Serial[0]
 	case len(c.Paused) > 0:
 		d.Action, task = "paused", c.Paused[0]
+	case len(c.Blocked) > 0:
+		d.Action, d.Blocker, task = "resolve", "blocked", c.Blocked[0]
+		if c.Holds != nil {
+			d.Blocker = "prerequisite"
+		}
 	case c.ClosureReady:
 		d.Action = "close"
 	default:
