@@ -229,6 +229,7 @@ func validID(id string) bool {
 }
 
 func (r *Registration) ID() string            { return r.id }
+func (r *Registration) Metadata() string      { return r.project.Metadata }
 func (r *Registration) Root() string          { return r.project.Root }
 func (r *Registration) Done() <-chan struct{} { return r.done }
 

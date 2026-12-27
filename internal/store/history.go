@@ -84,6 +84,16 @@ func (r *Registration) Position(ctx context.Context, source string) (string, err
 // Commit validates outside the write transaction. Each invalid or conflicting
 // row contributes only to a rejection count. The first accepted event wins.
 func (r *Registration) Commit(ctx context.Context, batch Batch) (Result, error) {
+	return r.commit(ctx, batch, false)
+}
+
+// CommitClean requires the whole page to match the durable history. A live
+// collector must not cache a cursor for rejected or conflicting evidence.
+func (r *Registration) CommitClean(ctx context.Context, batch Batch) (Result, error) {
+	return r.commit(ctx, batch, true)
+}
+
+func (r *Registration) commit(ctx context.Context, batch Batch, strict bool) (Result, error) {
 	events, receipt, err := batch.prepare(r.id)
 	if err != nil {
 		return Result{}, err
@@ -116,8 +126,11 @@ func (r *Registration) Commit(ctx context.Context, batch Batch) (Result, error) 
 			return Result{}, err
 		}
 	}
+	if strict && result.Invalid+result.Conflicts > 0 {
+		return Result{}, ErrBatch
+	}
 	if _, err := tx.ExecContext(ctx, `
-		UPDATE state SET cursor=?,events=events+?,invalid=invalid+?,conflicts=conflicts+?`,
+        UPDATE state SET cursor=?,events=events+?,invalid=invalid+?,conflicts=conflicts+?`,
 		token(), result.Added, result.Invalid, result.Conflicts); err != nil {
 		return Result{}, err
 	}

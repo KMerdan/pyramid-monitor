@@ -82,6 +82,10 @@ func directoryKey(path string, account bool) (string, error) {
 	return digest(fmt.Sprintf("%d:%d:%s", st.Dev, st.Ino, path)), nil
 }
 
+// Location narrows watcher registration to this one authorized ledger.
+// It never creates the directory or enumerates other roots.
+func (s Scope) Location() (string, error) { return s.folder() }
+
 func (s Scope) folder() (string, error) {
 	if !canonical(s.Checkout) || !bindingRE.MatchString(s.WorktreeID) {
 		return "", ErrScope
