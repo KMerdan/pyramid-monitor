@@ -29,3 +29,24 @@ func TestLegacyDoesNotTurnPreviousPassIntoProof(t *testing.T) {
 		t.Fatal("foreign source accepted")
 	}
 }
+
+func TestMissingHistoryAndEmptyPopulation(t *testing.T) {
+	clock := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	snapshot := pyramid.Snapshot{WorktreeID: "tree", Context: pyramid.Context{PlanID: "plan", PlanRevision: 1, GraphVersion: 1, ContextID: "ctx"}}
+	missing, err := Analyze(snapshot, clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, present := missing.Metrics["failed"]; present {
+		t.Fatal("invented a count for uncollected history")
+	}
+	snapshot.Observations = []pyramid.Observation{}
+	empty, err := Analyze(snapshot, clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := empty.Metrics["failed"]
+	if m.State != "known" || m.Value == nil || *m.Value != 0 || len(m.References) != 1 || !m.References[0].ObservedAt.Equal(clock) {
+		t.Fatalf("empty history lost measured zero %+v", m)
+	}
+}

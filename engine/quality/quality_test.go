@@ -53,6 +53,8 @@ func unknowns(t *testing.T, r Report, names ...string) {
 }
 func TestHandCountedHistoryAndCurrentProof(t *testing.T) {
 	c := candidate()
+	c.Version, c.Context = 6, "ctx6"
+	c.Evidence.Scope = c.Scope
 	events := []Event{
 		item(c, 1, "task.implemented", "a"), item(c, 2, "audit.pending", "a"),
 		item(c, 3, "audit.fail", "a"), item(c, 4, "task.reopened", "a"),
@@ -62,7 +64,7 @@ func TestHandCountedHistoryAndCurrentProof(t *testing.T) {
 	want(t, r, map[string]uint64{"implemented": 2, "verified": 1, "released": 0, "submissions": 2, "reopened": 1, "rework_bp": 10000,
 		"first_pass_bp": 0, "pending": 1, "passed": 1, "failed": 1, "blocked": 1, "coverage_bp": 8700, "criteria_bp": 6666, "verification_bp": 2500})
 	f := r.Metrics["first_pass_bp"]
-	if f.Samples != 1 || f.Omitted != 2 || *f.Denominator != 1 || *f.Numerator != 0 || f.References[0].ID != "event-3" || r.LinkedCommit != c.Commit || r.CoverageGate != "failed" {
+	if f.State != "known" || f.Samples != 1 || f.Omitted != 2 || *f.Denominator != 1 || *f.Numerator != 0 || f.References[0].ID != "event-3" || r.LinkedCommit != c.Commit || r.CoverageGate != "failed" {
 		t.Fatal(r)
 	}
 	slices.Reverse(events)
@@ -90,17 +92,19 @@ func TestHandCountedHistoryAndCurrentProof(t *testing.T) {
 }
 func TestUnknownsRolesAndIndependentClocks(t *testing.T) {
 	c := candidate()
+	c.Version, c.Context = 16, "ctx16"
 	c.Criteria = &Fraction{}
 	c.Evidence = nil
 	c.Progress = nil
 	events := []Event{
 		item(c, 1, "task.taken", "a"), item(c, 2, "task.taken", "b"),
-		item(c, 3, "task.paused", "a"), item(c, 5, "task.implemented", "b"),
+		item(c, 3, "task.paused", "a"), item(c, 4, "task.at-risk", "b"),
+		item(c, 5, "task.implemented", "b"),
 		item(c, 6, "task.resumed", "a"), item(c, 7, "task.implemented", "a"),
 		item(c, 8, "task.taken", "z"), item(c, 9, "task.paused", "z"),
 	}
 	// 1–5 inclusive of overlap, then 6–7. Cross-revision work stays out.
-	for i := 0; i <= 6; i++ {
+	for i := 0; i <= 7; i++ {
 		events[i].Revision = 1
 	}
 	for i, role := range []string{"planner", "executor", "tester", "advisor", "auditor", "unknown"} {
@@ -110,9 +114,9 @@ func TestUnknownsRolesAndIndependentClocks(t *testing.T) {
 		event.ModelMillis = ptr(100)
 		events = append(events, event)
 	}
-	events[9].Result = "pending"
-	events[10].ModelMillis = nil
-	automatic := item(c, 20, "audit.pending", "a")
+	events[10].Result = "pending"
+	events[11].ModelMillis = nil
+	automatic := item(c, 16, "audit.pending", "a")
 	automatic.Automated = true
 	events = append(events, automatic)
 	r := analyze(t, c, events)
@@ -148,5 +152,75 @@ func TestScopeConflictAndExclusions(t *testing.T) {
 	c.Criteria = &Fraction{9, 8}
 	if _, err := Analyze(c, nil); err == nil {
 		t.Fatal("invalid denominator")
+	}
+}
+
+func TestWallTimeRoundsAfterUnion(t *testing.T) {
+	c := candidate()
+	c.Version, c.Context = 5, "ctx5"
+	c.Evidence = nil
+	for _, tc := range []struct {
+		microseconds []int
+		want         uint64
+	}{
+		{[]int{900, 1100, 1900, 2100}, 0}, // Two 200 µs spans crossing millisecond boundaries.
+		{[]int{100, 800, 1100, 1800}, 1},  // Two 700 µs spans inside separate milliseconds.
+		{[]int{0, 800, 600, 900}, 0},      // Overlap contributes only once.
+	} {
+		events := []Event{
+			item(c, 1, "task.taken", "a"), item(c, 2, "task.paused", "a"),
+			item(c, 3, "task.taken", "b"), item(c, 4, "task.release", "b"),
+			item(c, 5, "task.taken", ""),
+		}
+		for i, us := range tc.microseconds {
+			events[i].OccurredAt = c.At.Add(-time.Second + time.Duration(us)*time.Microsecond)
+		}
+		events[4].OccurredAt = c.At
+		r := analyze(t, c, events)
+		want(t, r, map[string]uint64{"wall_ms": tc.want})
+		wall := r.Metrics["wall_ms"]
+		if wall.State != "partial" || wall.Omitted != 1 || wall.Samples != 2 || r.MissingVersions != 0 {
+			t.Fatalf("lost unbound transition %+v", wall)
+		}
+	}
+}
+
+func TestIncompletePublicationCannotProveFirstReviewOrElapsedTime(t *testing.T) {
+	c := candidate()
+	c.Version, c.Context = 5, "ctx5"
+	c.Evidence.Scope = c.Scope
+	events := []Event{item(c, 1, "plan.created", ""), item(c, 2, "task.taken", "a"),
+		item(c, 4, "task.paused", "a"), item(c, 5, "audit.pass", "a")}
+	r := analyze(t, c, events)
+	unknowns(t, r, "first_pass_bp", "wall_ms", "failed")
+	want(t, r, map[string]uint64{"passed": 1, "implemented": 2, "coverage_bp": 8700})
+	if r.MissingVersions != 1 || r.Metrics["first_pass_bp"].Omitted != 1 ||
+		r.Metrics["passed"].State != "partial" || r.Metrics["failed"].Reason != "incomplete" ||
+		r.Metrics["implemented"].State != "known" || r.Metrics["coverage_bp"].State != "known" {
+		t.Fatal("gap mishandled", r)
+	}
+	// Recover the missing fail out of order. The pass is now a later review.
+	events = append(events, item(c, 3, "audit.fail", "a"), events[0])
+	recovered := analyze(t, c, events)
+	want(t, recovered, map[string]uint64{"first_pass_bp": 0, "failed": 1, "wall_ms": 2000})
+	if recovered.MissingVersions != 0 || recovered.Metrics["first_pass_bp"].State != "known" {
+		t.Fatal("complete replay stayed partial", recovered)
+	}
+}
+
+func TestGapRetainsProvenSamplesAndReclaimedLease(t *testing.T) {
+	c := candidate()
+	c.Version, c.Context = 7, "ctx7"
+	c.Evidence = nil
+	r := analyze(t, c, []Event{
+		item(c, 1, "audit.pass", "a"), item(c, 2, "task.taken", "b"),
+		item(c, 4, "task.reclaimed-expired", "b"), item(c, 5, "task.implemented", "b"),
+		item(c, 6, "audit.fail", "b"), item(c, 7, "audit.pass", "c"),
+	})
+	want(t, r, map[string]uint64{"first_pass_bp": 10000, "wall_ms": 1000, "passed": 2, "failed": 1})
+	first := r.Metrics["first_pass_bp"]
+	if first.State != "partial" || first.Samples != 1 || first.Omitted != 2 ||
+		first.References[0].ID != "event-1" || r.Metrics["wall_ms"].State != "partial" {
+		t.Fatal("inferred decisions across a publication gap", r)
 	}
 }

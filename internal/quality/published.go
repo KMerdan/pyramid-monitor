@@ -20,6 +20,9 @@ func Analyze(p pyramid.Snapshot, observed time.Time) (q.Report, error) {
 		c.Criteria = &q.Fraction{Part: g.WithCriteria, Total: g.Executable}
 	}
 	var events []q.Event
+	if p.Observations != nil {
+		events = make([]q.Event, 0, len(p.Observations))
+	}
 	for _, x := range p.Observations {
 		if x.Schema != "monitor-observation-v1" || x.Source != "pyramid.core" || x.Provenance.Basis != "published" || x.Provenance.Adapter != "pyramid" ||
 			!strings.HasPrefix(x.Type, "pyramid.") {

@@ -21,7 +21,7 @@ Only counts and their availability belong on the v1 client connection.
 | `rework_bp` | Distinct submitted subjects subsequently reopened divided by all distinct submitted subjects. Unlinked reopens are omitted. |
 | `attempts.ROLE`, `success_bp.ROLE` | Explicit agent attempts and success among decisive outcomes for planner, executor, tester, advisor or auditor. Preserve independent verification separately from checking. |
 | `unmapped_agents`, `automated_checks` | Explicit unknown-role attempts and deterministic checks remain separate. Lifecycle activity provides neither a reviewer identity nor a model invocation. |
-| `wall_ms` | Union of closed task intervals between take/resume and pause/block/release/submission. A revision boundary or restoration breaks the interval. |
+| `wall_ms` | Union of closed task intervals from take, resume or expired-lease reclamation to pause, block, release or submission. A revision boundary, restoration, publication gap or unbound transition breaks the interval. Sum submillisecond fractions before rounding down. |
 | `model_ms` | Sum of explicit agent durations only, including concurrent attempts. Missing samples reduce completeness. |
 
 Rates retain the numerator, denominator, sample count and omitted count.
@@ -29,6 +29,15 @@ The integer `_bp` value uses basis points rounded down. An empty denominator
 has a null value. Counts of observed events include zero only for an available
 history. The engine rejects mixed registrations, conflicting IDs, conflicting
 versions and future observations before calculating results.
+
+The 5.3 runtime publishes one event per graph version. For nonempty history,
+`MissingVersions` counts gaps through the current version after deduplication.
+A gap makes observed subtotals partial and event counts without samples
+unavailable. Only definitive reviews from the continuous prefix can prove a
+first decision. Each metric's omitted count covers observed records excluded
+by its own rule. Native progress and current proof remain independent.
+An explicitly empty history has known zero event counts. A nil history
+supplies no event metrics, including when all event kinds are unsupported.
 
 The 5.3 reader exposes native progress, criteria presence, blocked work,
 observed Git revision and lifecycle events. A commit at read time cannot
