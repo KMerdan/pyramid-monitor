@@ -31,9 +31,9 @@ func (m links) bind(key string, id Identity) {
 }
 
 type index struct {
-	attempt, turn links
-	foreign       map[string]bool
-	counters      map[string]*counters
+	attempt, turn                 links
+	foreignTurns, foreignAttempts map[string]bool
+	counters                      map[string]*counters
 }
 
 func (x *index) dispute(e Evidence) {
@@ -85,7 +85,13 @@ func (x *index) match(e Evidence) (Evidence, string) {
 		if reason := x.counters[e.TurnID].problem(); reason != "" {
 			return unassigned(reason)
 		}
-		if x.foreign[e.TurnID] {
+		if e.PlanID == "" && x.foreignAttempts[e.Attempt] {
+			if _, local := x.attempt[e.Attempt]; local {
+				return unassigned("ambiguous_attempt")
+			}
+			return unassigned("foreign_plan")
+		}
+		if x.foreignTurns[e.TurnID] {
 			return unassigned("foreign_plan")
 		}
 		// A host turn may have multiple owners. The session remains

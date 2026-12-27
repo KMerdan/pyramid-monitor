@@ -263,3 +263,47 @@ func TestCutoffValidationAndConcurrentReplay(t *testing.T) {
 		})
 	}
 }
+
+func TestUndatedReceiptMustBeObservableByCutoff(t *testing.T) {
+	request := host("response", "turn", "session", 80, 20)
+	receipt := workflow(Receipt, "run", "", "task", "audit", "check")
+	receipt.TurnID, receipt.At, receipt.ObservedAt = "turn", time.Time{}, instant.Add(time.Hour)
+	for _, dated := range []bool{false, true} {
+		scope := all
+		scope.AsOf = instant
+		if dated {
+			scope.Start, scope.End = instant.Add(-time.Hour), instant.Add(time.Hour)
+		}
+		r := run(t, scope, receipt, request)
+		if r.ByPhase["audit"].Requests != 0 || r.Total.Receipts != 0 || r.Unassigned["no_identity"].Requests != 1 {
+			t.Fatal("a future receipt influenced attribution")
+		}
+		scope.AsOf = receipt.ObservedAt
+		r = run(t, scope, receipt, request)
+		if r.ByPhase["audit"].Requests != 1 || (r.Total.Receipts == 1) == dated {
+			t.Fatal("observed receipt missing or given a false occurrence date")
+		}
+	}
+}
+
+func TestHostAttemptClaimedAcrossPlans(t *testing.T) {
+	request := host("response", "turn", "session", 80, 20)
+	request.Attempt = "shared"
+	local := workflow(Launch, "local", "shared", "A", "plan", "plan")
+	foreign := workflow(Launch, "foreign", "shared", "B", "execute", "execute")
+	foreign.PlanID = "other"
+	for _, rows := range [][]Evidence{{request, local, foreign}, {foreign, local, request}} {
+		r := run(t, all, rows...)
+		if r.ByPhase["plan"].Requests != 0 || r.Unassigned["ambiguous_attempt"].Requests != 1 || r.Excluded["foreign_plan"] != 1 {
+			t.Fatal("unscoped host request acquired an ambiguous workflow")
+		}
+	}
+	r := run(t, all, request, foreign)
+	if r.Unassigned["foreign_plan"].Requests != 1 {
+		t.Fatal("foreign-only attempt not flagged")
+	}
+	request.PlanID = all.PlanID
+	if r := run(t, all, request, foreign, local); r.ByPhase["plan"].Requests != 1 {
+		t.Fatal("lost explicitly scoped attempt")
+	}
+}

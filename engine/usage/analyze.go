@@ -74,7 +74,10 @@ func Analyze(scope Scope, rows []Evidence) (Report, error) {
 
 	report := Report{Excluded: make(map[string]int64)}
 	seen := make(map[key]*occurrence)
-	x := index{attempt: links{}, turn: links{}, foreign: map[string]bool{}, counters: map[string]*counters{}}
+	x := index{
+		attempt: links{}, turn: links{}, counters: map[string]*counters{},
+		foreignTurns: map[string]bool{}, foreignAttempts: map[string]bool{},
+	}
 	for _, e := range rows {
 		if e.At.After(scope.AsOf) {
 			continue
@@ -82,7 +85,12 @@ func Analyze(scope Scope, rows []Evidence) (Report, error) {
 		selected := scope.includes(e.At)
 		untimed := e.Kind == Receipt && e.At.IsZero() && !e.ObservedAt.IsZero()
 		if untimed {
-			selected = scope.Start.IsZero() && !e.ObservedAt.After(scope.AsOf)
+			// An undated receipt can inform attribution only after it
+			// has been observed. Never assign an occurrence date to it.
+			if e.ObservedAt.After(scope.AsOf) {
+				continue
+			}
+			selected = scope.Start.IsZero()
 		}
 		if e.WorktreeID != scope.WorktreeID {
 			if selected {
@@ -123,7 +131,10 @@ func Analyze(scope Scope, rows []Evidence) (Report, error) {
 		case e.PlanID != "" && e.PlanID != scope.PlanID:
 			reason = "foreign_plan"
 			if e.TurnID != "" {
-				x.foreign[e.TurnID] = true
+				x.foreignTurns[e.TurnID] = true
+			}
+			if e.Attempt != "" && (e.Kind == Launch || e.Kind == Receipt) {
+				x.foreignAttempts[e.Attempt] = true
 			}
 		}
 		if reason != "" {
