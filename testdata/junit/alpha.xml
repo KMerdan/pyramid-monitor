@@ -1,0 +1,7 @@
+<testsuites tests="3" failures="1">
+  <testsuite name="checks">
+    <testcase classname="unit" name="case-1"><failure message="fixture-only">redacted sample</failure></testcase>
+    <testcase classname="unit" name="case-2"/>
+    <testcase classname="unit" name="case-3"><skipped/></testcase>
+  </testsuite>
+</testsuites>
