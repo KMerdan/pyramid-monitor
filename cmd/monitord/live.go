@@ -31,9 +31,9 @@ func live(ctx context.Context, args []string, stdout io.Writer) error {
 		flags.StringVar(&project.Root, "root", "", "approved worktree root")
 		flags.StringVar(&project.Metadata, "metadata", "", "pinned adapter child directory")
 		flags.BoolVar(&project.Plain, "plain", false, "approve a non-Git root with metadata")
-	case "revoke":
+	case "revoke", "delete":
 		flags.StringVar(&id, "worktree", "", "registration to retire")
-	case "serve":
+	case "serve", "preflight":
 		flags.Func("grant", "explicitly resume ID=ABSOLUTE_ROOT", func(value string) error {
 			id, root, ok := strings.Cut(value, "=")
 			if !ok || id == "" || !filepath.IsAbs(root) {
@@ -54,8 +54,8 @@ func live(ctx context.Context, args []string, stdout io.Writer) error {
 	}
 	if flags.Parse(args[1:]) != nil || flags.NArg() != 0 ||
 		args[0] == "register" && !filepath.IsAbs(project.Root) ||
-		args[0] == "revoke" && id == "" ||
-		args[0] == "serve" && len(grants) == 0 {
+		(args[0] == "revoke" || args[0] == "delete") && id == "" ||
+		(args[0] == "serve" || args[0] == "preflight") && len(grants) == 0 {
 		return errors.New(usage)
 	}
 	home, err := os.UserHomeDir()
@@ -65,6 +65,9 @@ func live(ctx context.Context, args []string, stdout io.Writer) error {
 	dir, err := service.Prepare(home)
 	if err != nil {
 		return err
+	}
+	if args[0] == "preflight" {
+		return preflight(ctx, dir, grants)
 	}
 	registry, err := store.Open(ctx, dir)
 	if err != nil {
@@ -79,6 +82,11 @@ func live(ctx context.Context, args []string, stdout io.Writer) error {
 		}
 		_, err = fmt.Fprintln(stdout, reg.ID())
 		return err
+	case "delete":
+		if err := registry.Delete(ctx, id); err != nil {
+			return errors.New("cannot delete a missing or active grant, revoke it first")
+		}
+		return nil
 	case "revoke":
 		if err := registry.Revoke(ctx, id); err != nil {
 			return store.ErrScope
