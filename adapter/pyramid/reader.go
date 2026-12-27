@@ -14,6 +14,7 @@ import (
 // Config must come from the trusted registration, never a project file.
 // CheckpointDir is the private base passed to Core, even if it does not exist yet.
 type Config struct {
+	CollectUsage  bool
 	WorktreeID    string
 	Root          string
 	Python        string
@@ -115,6 +116,12 @@ func (r *Reader) Read(ctx context.Context, observedAt time.Time) (Snapshot, erro
 		return Snapshot{}, err
 	}
 	view.WorktreeID = r.config.WorktreeID
+	if r.config.CollectUsage {
+		view.Usage, err = r.usage(ctx, start, observedAt.UTC())
+		if err != nil {
+			return Snapshot{}, err
+		}
+	}
 	view.Revision = revisionOf(start)
 	if view.Progress != nil {
 		if err := r.criteria(&view); err != nil {

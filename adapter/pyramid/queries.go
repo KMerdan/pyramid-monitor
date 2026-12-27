@@ -3,6 +3,8 @@ package pyramid
 import (
 	"regexp"
 	"slices"
+
+	"github.com/KMerdan/pyramid-monitor/engine/usage"
 )
 
 // Context is one committed Pyramid publication, in protocol v1 spelling.
@@ -17,6 +19,7 @@ type Context struct {
 // Readiness comes from this poll's native queries. RecordedGates retains
 // historical decisions, including passes that no longer imply readiness.
 type Snapshot struct {
+	Usage            []usage.Evidence `json:"-"`
 	WorktreeID       string
 	Progress         *Progress
 	Revision         GitRevision

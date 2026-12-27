@@ -6,17 +6,27 @@ import (
 	"flag"
 	"time"
 
+	collector "github.com/KMerdan/pyramid-monitor/internal/live"
 	"github.com/KMerdan/pyramid-monitor/internal/service"
 	"github.com/KMerdan/pyramid-monitor/internal/store"
 )
 
 // Keep adapter setup out of the transport. Without a live collector only
 // committed event counts are known, with unknown source freshness.
-type sourceOptions struct{}
+type sourceOptions struct{ collector.Options }
 
-func (sourceOptions) flags(*flag.FlagSet) {}
-func (sourceOptions) open(context.Context, []*store.Registration) (service.Source, func(), error) {
-	return historySource{}, func() {}, nil
+func (o *sourceOptions) flags(fs *flag.FlagSet) {
+	fs.StringVar(&o.Runtime, "runtime", "", "trusted Pyramid Task 5.3.0 directory")
+	fs.StringVar(&o.Python, "python", "", "absolute trusted interpreter")
+	fs.StringVar(&o.CheckpointDir, "checkpoints", "", "private checkpoint base")
+	fs.BoolVar(&o.Receipts, "receipts", false, "read scoped Pyramid receipts and estimates")
+	fs.StringVar(&o.Account, "codex-home", "", "explicitly approved Orca Codex account for these grants")
+}
+func (o sourceOptions) open(ctx context.Context, regs []*store.Registration) (service.Source, func(), error) {
+	if o.Options == (collector.Options{}) {
+		return historySource{}, func() {}, nil
+	}
+	return collector.Open(ctx, regs, o.Options)
 }
 
 type historySource struct{}
