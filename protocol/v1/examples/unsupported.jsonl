@@ -1,0 +1,2 @@
+{"jsonrpc":"2.0","id":"h","method":"monitor.hello","params":{"major":2,"minor":0}}
+{"jsonrpc":"2.0","id":"h","error":{"code":-32001,"message":"unsupported_version"}}

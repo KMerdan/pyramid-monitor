@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:pyramid-monitor:observation:1",
+  "title": "Normalized observation at the source adapter boundary",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "worktree_id", "source", "id", "type", "time", "observed_at", "provenance", "freshness", "data"],
+  "properties": {
+    "schema": {"const": "monitor-observation-v1"},
+    "worktree_id": {"$ref": "#/$defs/key"},
+    "source": {"$ref": "#/$defs/key"},
+    "id": {"$ref": "#/$defs/key"},
+    "type": {"$ref": "#/$defs/key"},
+    "time": {"$ref": "#/$defs/instant"},
+    "observed_at": {"$ref": "#/$defs/instant"},
+    "freshness": {"enum": ["current", "stale", "unknown"]},
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["adapter", "basis"],
+      "properties": {
+        "adapter": {"$ref": "#/$defs/key"},
+        "basis": {"enum": ["published", "measured", "estimated"]},
+        "attempt_id": {"$ref": "#/$defs/key"},
+        "evidence_id": {"$ref": "#/$defs/key"}
+      }
+    },
+    "pyramid": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["plan_id", "plan_revision", "graph_version", "context_id"],
+      "properties": {
+        "plan_id": {"$ref": "#/$defs/key"},
+        "plan_revision": {"type": "integer", "minimum": 1},
+        "graph_version": {"type": "integer", "minimum": 1},
+        "context_id": {"type": "string", "pattern": "^CTX-[0-9A-F]{32}$"}
+      }
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "subject": {"$ref": "#/$defs/key"},
+        "phase": {"enum": ["plan", "execute", "test", "audit", "advise"]},
+        "outcome": {"enum": ["implemented", "passed", "failed", "pending", "skipped"]},
+        "input_tokens": {"$ref": "#/$defs/count"},
+        "output_tokens": {"$ref": "#/$defs/count"}
+      }
+    },
+    "extensions": {
+      "type": "object",
+      "maxProperties": 16,
+      "propertyNames": {"$ref": "#/$defs/key"},
+      "additionalProperties": {"type": "boolean"}
+    }
+  },
+  "$defs": {
+    "key": {"type": "string", "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$", "not": {"pattern": "[^A-Za-z0-9_.:-]"}},
+    "instant": {"type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"},
+    "count": {"type": "integer", "minimum": 0, "maximum": 9007199254740991}
+  }
+}

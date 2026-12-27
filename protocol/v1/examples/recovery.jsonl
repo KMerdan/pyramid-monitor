@@ -1,0 +1,16 @@
+{"jsonrpc":"2.0","id":"h","method":"monitor.hello","params":{"major":1,"minor":0}}
+{"jsonrpc":"2.0","id":"h","result":{"kind":"hello","major":1,"minor":0,"capabilities":["snapshot","subscribe","report","cancel"],"extensions":{"v2.optional":true}}}
+{"jsonrpc":"2.0","id":"a","method":"monitor.subscribe","params":{"worktree_id":"wt_alpha","after":"expired"}}
+{"jsonrpc":"2.0","id":"a","error":{"code":-32003,"message":"resync_required"}}
+{"jsonrpc":"2.0","id":"b","method":"monitor.snapshot","params":{"worktree_id":"wt_alpha"}}
+{"jsonrpc":"2.0","id":"b","result":{"kind":"snapshot","worktree_id":"wt_alpha","cursor":"c1","as_of":"2026-12-27T00:00:01Z","freshness":"current","metrics":{"implemented":{"state":"known","value":1},"failed":{"state":"known","value":0},"measured_tokens":{"state":"partial","value":140,"reason":"incomplete"},"coverage":{"state":"unavailable","value":null,"reason":"no_evidence"}}}}
+{"jsonrpc":"2.0","id":"c","method":"monitor.subscribe","params":{"worktree_id":"wt_alpha","after":"c1"}}
+{"jsonrpc":"2.0","id":"c","result":{"kind":"subscribed","worktree_id":"wt_alpha","subscription_id":"s1"}}
+{"jsonrpc":"2.0","method":"monitor.resync","params":{"worktree_id":"wt_alpha","subscription_id":"s1","reason":"overflow"}}
+{"jsonrpc":"2.0","id":"d","method":"monitor.snapshot","params":{"worktree_id":"wt_alpha"}}
+{"jsonrpc":"2.0","id":"d","result":{"kind":"snapshot","worktree_id":"wt_alpha","cursor":"c2","as_of":"2026-12-27T00:00:02Z","freshness":"current","metrics":{"implemented":{"state":"known","value":2},"failed":{"state":"known","value":0},"measured_tokens":{"state":"partial","value":140,"reason":"incomplete"},"coverage":{"state":"unavailable","value":null,"reason":"no_evidence"}}}}
+{"jsonrpc":"2.0","id":"e","method":"monitor.subscribe","params":{"worktree_id":"wt_alpha","after":"c2"}}
+{"jsonrpc":"2.0","id":"e","result":{"kind":"subscribed","worktree_id":"wt_alpha","subscription_id":"s2"}}
+{"jsonrpc":"2.0","id":"f","method":"monitor.report","params":{"worktree_id":"wt_alpha","as_of":"2026-12-27T00:01:00Z","window":{"start":"2026-12-21","end":"2026-12-28","time_zone":"Asia/Tokyo"}}}
+{"jsonrpc":"2.0","method":"monitor.cancel","params":{"request_id":"f"}}
+{"jsonrpc":"2.0","id":"f","error":{"code":-32004,"message":"cancelled"}}
