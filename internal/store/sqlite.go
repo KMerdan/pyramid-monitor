@@ -56,7 +56,7 @@ PRAGMA user_version = 2;`
 
 const transactionLimit = 2 * time.Second
 
-var suffixes = []string{"-journal", "-wal", "-shm", ""}
+var suffixes = []string{"-journal", "-wal", "-shm", ".retired", ""}
 
 func removeFiles(path string) error {
 	for _, suffix := range suffixes {

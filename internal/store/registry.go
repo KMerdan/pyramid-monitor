@@ -119,7 +119,11 @@ func (s *Store) Register(ctx context.Context, p Project) (*Registration, error) 
 			rows.Close()
 			return nil, err
 		}
-		if prior == p && current.stamp == stamp {
+		if !validID(id) {
+			rows.Close()
+			return nil, ErrState
+		}
+		if prior == p && current.stamp == stamp && !s.pendingRetirement(id) {
 			same = id
 		} else {
 			stale = append(stale, id)
@@ -159,21 +163,28 @@ func (s *Store) Resume(ctx context.Context, id, root string) (*Registration, err
 	if s.live == nil || !validID(id) || !filepath.IsAbs(root) {
 		return nil, ErrScope
 	}
-	path, err := canonicalDir(root)
-	if err != nil {
-		// Checking a vanished registered root must also retire its live grant.
-		path = root
-	}
-	p := Project{Root: path}
+	var p Project
 	var stamp string
-	err = s.catalog.QueryRowContext(ctx, `
-		SELECT metadata,plain,stamp FROM grants WHERE active AND id=? AND root=?`, id, p.Root).
-		Scan(&p.Metadata, &p.Plain, &stamp)
+	err := s.catalog.QueryRowContext(ctx, `
+		SELECT root,metadata,plain,stamp FROM grants WHERE active AND id=?`, id).
+		Scan(&p.Root, &p.Metadata, &p.Plain, &stamp)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrScope
 	}
 	if err != nil {
 		return nil, err
+	}
+	if s.pendingRetirement(id) {
+		return nil, errors.Join(ErrScope, s.revoke(ctx, id))
+	}
+	if path, err := canonicalDir(root); err != nil || path != p.Root {
+		// A different path cannot authorize a grant or by itself revoke one.
+		// Verify the recorded checkout even for a cold grant after restart.
+		current, err := identify(ctx, p, s.dir.Name())
+		if errors.Is(err, ErrScope) || (err == nil && current.stamp != stamp) {
+			return nil, errors.Join(ErrScope, s.revoke(context.Background(), id))
+		}
+		return nil, errors.Join(ErrScope, err)
 	}
 	return s.attach(ctx, id, p, stamp, false)
 }
@@ -252,24 +263,64 @@ func (r *Registration) check(ctx context.Context) error {
 	return nil
 }
 
-func (s *Store) disable(ctx context.Context, id string) error {
-	result, err := s.catalog.ExecContext(ctx, "UPDATE grants SET active=0 WHERE id=?", id)
+// A synced marker denies access independently of the catalog writer. If the
+// catalog is busy or the process stops mid-retirement, the next operation
+// on this ID retries the update before any use of the original grant.
+func (s *Store) pendingRetirement(id string) bool {
+	_, err := os.Lstat(s.path(id) + ".retired")
+	return !errors.Is(err, os.ErrNotExist)
+}
+
+func (s *Store) markRetired(path string) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if errors.Is(err, os.ErrExist) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
-	n, err := result.RowsAffected()
-	if err == nil && n != 1 {
-		return ErrScope
+	return errors.Join(f.Sync(), f.Close(), s.dir.Sync())
+}
+
+func (s *Store) disable(ctx context.Context, id string) error {
+	if !validID(id) || !s.stateCurrent() {
+		return ErrState
 	}
-	return err
+	path := s.path(id) + ".retired"
+	markerErr := s.markRetired(path)
+	result, err := s.catalog.ExecContext(ctx, "UPDATE grants SET active=0 WHERE id=?", id)
+	if err != nil {
+		return errors.Join(err, markerErr)
+	}
+	n, err := result.RowsAffected()
+	if err != nil || n != 1 {
+		return errors.Join(ErrScope, err, markerErr)
+	}
+	// The durable SQLite denial now supersedes the pending marker.
+	if markerErr == nil {
+		return os.Remove(path)
+	}
+	return nil
 }
 
 // Revoke persists the denial independently of a potentially busy event database.
 func (s *Store) Revoke(ctx context.Context, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.live == nil {
+	if s.live == nil || !validID(id) {
 		return ErrScope
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if s.live[id] == nil {
+		var exists bool
+		if err := s.catalog.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM grants WHERE id=?)", id).Scan(&exists); err != nil {
+			return err
+		}
+		if !exists {
+			return ErrScope
+		}
 	}
 	return s.revoke(ctx, id)
 }
@@ -280,14 +331,14 @@ func (s *Store) revoke(ctx context.Context, id string) error {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 	}
-	if err := s.disable(ctx, id); err != nil {
-		return err
-	}
+	err := s.disable(ctx, id)
 	if r != nil {
-		delete(s.live, id)
-		return r.stop()
+		if err == nil {
+			delete(s.live, id)
+		}
+		return errors.Join(err, r.stop())
 	}
-	return nil
+	return err
 }
 
 func (r *Registration) stop() error {
@@ -323,7 +374,12 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 		return err
 	}
 	if active {
-		return ErrActive
+		if !s.pendingRetirement(id) {
+			return ErrActive
+		}
+		if err := s.revoke(ctx, id); err != nil {
+			return err
+		}
 	}
 	if !s.stateCurrent() {
 		return ErrState
