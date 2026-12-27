@@ -43,7 +43,7 @@ def build(version, arch, output):
         files["SHA256SUMS"] = "".join(f"{sha256(b)}  {k}\n" for k, b in files.items()).encode()
         files["README.md"] = (ROOT / "packaging/macos/README.md").read_bytes()
         staged = Path(temp) / "build.tar.gz"
-        with staged.open("xb") as raw, gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as gz:
+        with staged.open("xb") as raw, gzip.GzipFile(filename="", mode="wb", compresslevel=9, fileobj=raw, mtime=0) as gz:
             with tarfile.open(fileobj=gz, mode="w", format=tarfile.USTAR_FORMAT) as tar:
                 for key, data in files.items():
                     info = tarfile.TarInfo(f"{name}/{key}")
