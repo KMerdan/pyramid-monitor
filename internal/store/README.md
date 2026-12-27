@@ -93,6 +93,13 @@ SQLite runs with WAL and full synchronization. After interruption, reopen the
 store and resume the grant. Reread the source position before retrying. Leave
 the database and its WAL together. A failed write publishes no hint.
 
+A detected replacement or explicit revocation first records a private
+`.retired` marker for that ID. A busy registry leaves the marker in place
+across restart. Further requests deny the old grant and retry the registry
+update. Preserve the marker until the store removes it after a durable
+denial. An unrelated root supplied to `Resume` cannot revoke a healthy
+grant. The store checks the original root for a move or replacement.
+
 Records and the latest receipt per source are retained until explicit deletion,
 including after revocation. `Delete(ctx, id)` accepts only a revoked grant,
 removes its database and sidecars, then removes the catalog row. Retry after

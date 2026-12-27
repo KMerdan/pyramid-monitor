@@ -232,3 +232,32 @@ func TestReplacedStateAndMissingRoot(t *testing.T) {
 		t.Fatal("stale scope returned after move")
 	}
 }
+
+func TestResumeVerifiesRecordedRootOnMismatch(t *testing.T) {
+	ctx := t.Context()
+	main, linked := worktrees(t)
+	state := temp(t)
+	s := open(t, state)
+	registered := register(t, s, linked)
+	// An unrelated request must not revoke a physically healthy checkout.
+	if got, err := s.Resume(ctx, registered.ID(), main.Root); got != nil || !errors.Is(err, ErrScope) {
+		t.Fatalf("wrong-root request: %v", err)
+	}
+	must(t, registered.Check(ctx))
+	must(t, s.Close())
+	s = open(t, state) // Even a cold grant must be retired on a detected move.
+	moved := linked.Root + "-moved"
+	git(t, main.Root, "worktree", "move", linked.Root, moved)
+	if got, err := s.Resume(ctx, registered.ID(), moved); got != nil || !errors.Is(err, ErrScope) {
+		t.Fatalf("moved-root request: %v", err)
+	}
+	git(t, main.Root, "worktree", "move", moved, linked.Root)
+	must(t, s.Close())
+	s = open(t, state)
+	if got, err := s.Resume(ctx, registered.ID(), linked.Root); got != nil || !errors.Is(err, ErrScope) {
+		t.Fatalf("move back revived the original grant: %v", err)
+	}
+	if register(t, s, linked).ID() == registered.ID() {
+		t.Fatal("re-enrollment reused the moved grant")
+	}
+}

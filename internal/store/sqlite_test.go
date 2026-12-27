@@ -228,3 +228,53 @@ func TestMissingAndSwappedDatabases(t *testing.T) {
 		t.Fatal("missing history recreated")
 	}
 }
+
+func TestLockedCatalogCannotReviveReplacedRoot(t *testing.T) {
+	ctx := t.Context()
+	state := temp(t)
+	s := open(t, state)
+	r := register(t, s, plain(t))
+	healthy := register(t, s, plain(t))
+	sub, err := r.Subscribe(ctx, snapshot(t, r).Cursor)
+	must(t, err)
+
+	lock, err := sql.Open("sqlite", filepath.Join(state, "registry.sqlite"))
+	must(t, err)
+	defer lock.Close()
+	lock.SetMaxOpenConns(1)
+	_, err = lock.Exec("BEGIN IMMEDIATE")
+	must(t, err)
+	parked := r.Root() + "-parked"
+	must(t, os.Rename(r.Root(), parked))
+	must(t, os.CopyFS(r.Root(), os.DirFS(parked)))
+	if _, err := r.Snapshot(ctx); !errors.Is(err, ErrScope) {
+		t.Fatalf("replacement not rejected: %v", err)
+	}
+	assertClosed(t, r.Done())
+	assertClosed(t, sub.Changed)
+	seed(t, healthy)
+	must(t, os.Rename(r.Root(), r.Root()+"-copy"))
+	must(t, os.Rename(parked, r.Root()))
+	must(t, s.Close()) // Keep the catalog locked even through shutdown.
+	s = open(t, state)
+	if got, err := s.Resume(ctx, r.ID(), r.Root()); got != nil || !errors.Is(err, ErrScope) {
+		t.Fatalf("busy registry revived a retired grant: %v", err)
+	}
+	healthy = resume(t, s, healthy.ID(), healthy.Root())
+	wantPosition(t, healthy, "pyramid.core", "p1")
+	must(t, s.Close())
+	_, err = lock.Exec("ROLLBACK")
+	must(t, err)
+	must(t, lock.Close())
+
+	s = open(t, state)
+	if got, err := s.Resume(ctx, r.ID(), r.Root()); got != nil || !errors.Is(err, ErrScope) {
+		t.Fatalf("restored checkout revived a retired grant: %v", err)
+	}
+	must(t, s.Delete(ctx, r.ID()))
+	if register(t, s, r.project).ID() == r.ID() {
+		t.Fatal("re-enrollment reused the replaced grant")
+	}
+	healthy = resume(t, s, healthy.ID(), healthy.Root())
+	wantPosition(t, healthy, "pyramid.core", "p1")
+}
