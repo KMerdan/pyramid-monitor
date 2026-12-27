@@ -18,6 +18,8 @@ type Context struct {
 // historical decisions, including passes that no longer imply readiness.
 type Snapshot struct {
 	WorktreeID       string
+	Progress         *Progress
+	Revision         GitRevision
 	Context          Context
 	Lifecycle        string
 	VerificationMode string
@@ -104,6 +106,7 @@ func (s response) matches(c Context) bool {
 }
 
 type status struct {
+	Progress *rawProgress
 	response
 	Lifecycle        string
 	VerificationMode string `json:"verification_mode"`
@@ -162,7 +165,7 @@ func project(c Context, query queryFunc) (Snapshot, error) {
 			return Snapshot{}, ErrInvalid
 		}
 	}
-	view := Snapshot{Context: c, Lifecycle: s.Lifecycle, VerificationMode: s.VerificationMode, RecordedGates: s.Gates}
+	view := Snapshot{Context: c, Lifecycle: s.Lifecycle, VerificationMode: s.VerificationMode, RecordedGates: s.Gates, Progress: s.Progress.validated(s.Gates)}
 	current := &view.Current
 	*current = Readiness{Ready: s.Ready, Working: s.Working, Paused: s.Paused, Blocked: s.Blocked, ClosureReady: *s.ClosureReady, CoverageGate: "unconfirmed"}
 	if f := s.Focus; f != nil {
