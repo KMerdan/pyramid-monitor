@@ -1,0 +1,220 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:pyramid-monitor:local-rpc:1",
+  "title": "One local Monitor RPC frame body, never a batch",
+  "type": "object",
+  "required": ["jsonrpc"],
+  "additionalProperties": false,
+  "properties": {
+    "jsonrpc": {"const": "2.0"},
+    "id": {"oneOf": [{"$ref": "#/$defs/key"}, {"type": "null"}]},
+    "method": {"type": "string"},
+    "params": {"type": "object"},
+    "result": {"$ref": "#/$defs/result"},
+    "error": {"$ref": "#/$defs/error"}
+  },
+  "oneOf": [
+    {
+      "required": ["method", "params"],
+      "not": {"anyOf": [{"required": ["result"]}, {"required": ["error"]}]},
+      "oneOf": [
+        {
+          "required": ["id"],
+          "properties": {"id": {"$ref": "#/$defs/key"}},
+          "oneOf": [
+            {"properties": {"method": {"const": "monitor.hello"}, "params": {"$ref": "#/$defs/hello"}}},
+            {"properties": {"method": {"const": "monitor.snapshot"}, "params": {"$ref": "#/$defs/scope"}}},
+            {"properties": {"method": {"const": "monitor.subscribe"}, "params": {"$ref": "#/$defs/subscribe"}}},
+            {"properties": {"method": {"const": "monitor.unsubscribe"}, "params": {"$ref": "#/$defs/subscription"}}},
+            {"properties": {"method": {"const": "monitor.report"}, "params": {"$ref": "#/$defs/report"}}}
+          ]
+        },
+        {
+          "not": {"required": ["id"]},
+          "oneOf": [
+            {"properties": {"method": {"const": "monitor.changed"}, "params": {"$ref": "#/$defs/change"}}},
+            {"properties": {"method": {"const": "monitor.resync"}, "params": {"$ref": "#/$defs/resync"}}},
+            {"properties": {"method": {"const": "monitor.cancel"}, "params": {"$ref": "#/$defs/cancel"}}}
+          ]
+        }
+      ]
+    },
+    {
+      "required": ["id", "result"],
+      "properties": {"id": {"$ref": "#/$defs/key"}},
+      "not": {"anyOf": [{"required": ["method"]}, {"required": ["params"]}, {"required": ["error"]}]}
+    },
+    {
+      "required": ["id", "error"],
+      "not": {"anyOf": [{"required": ["method"]}, {"required": ["params"]}, {"required": ["result"]}]},
+      "if": {"properties": {"id": {"type": "null"}}},
+      "then": {"properties": {"error": {"properties": {"code": {"enum": [-32700, -32600]}}}}}
+    }
+  ],
+  "$defs": {
+    "key": {"type": "string", "minLength": 1, "maxLength": 128, "not": {"pattern": "[^A-Za-z0-9_.:-]"}},
+    "instant": {"type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"},
+    "count": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+    "hello": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["major", "minor"],
+      "properties": {
+        "major": {"type": "integer", "minimum": 1, "maximum": 65535},
+        "minor": {"type": "integer", "minimum": 0, "maximum": 65535}
+      }
+    },
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["worktree_id"],
+      "properties": {"worktree_id": {"$ref": "#/$defs/key"}}
+    },
+    "subscribe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["worktree_id", "after"],
+      "properties": {
+        "worktree_id": {"$ref": "#/$defs/key"},
+        "after": {"$ref": "#/$defs/key"}
+      }
+    },
+    "subscription": {
+      "type": "object",
+      "required": ["worktree_id", "subscription_id"],
+      "properties": {
+        "worktree_id": {"$ref": "#/$defs/key"},
+        "subscription_id": {"$ref": "#/$defs/key"}
+      },
+      "additionalProperties": false
+    },
+    "change": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["worktree_id", "subscription_id", "cursor"],
+      "properties": {
+        "worktree_id": {"$ref": "#/$defs/key"},
+        "subscription_id": {"$ref": "#/$defs/key"},
+        "cursor": {"$ref": "#/$defs/key"}
+      }
+    },
+    "resync": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["worktree_id", "subscription_id", "reason"],
+      "properties": {
+        "worktree_id": {"$ref": "#/$defs/key"},
+        "subscription_id": {"$ref": "#/$defs/key"},
+        "reason": {"enum": ["overflow", "expired", "reset"]}
+      }
+    },
+    "cancel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["request_id"],
+      "properties": {"request_id": {"$ref": "#/$defs/key"}}
+    },
+    "window": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start", "end", "time_zone"],
+      "properties": {
+        "start": {"type": "string", "format": "date"},
+        "end": {"type": "string", "format": "date"},
+        "time_zone": {"type": "string", "maxLength": 96, "pattern": "^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$"}
+      }
+    },
+    "report": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["worktree_id", "as_of", "window"],
+      "properties": {
+        "worktree_id": {"$ref": "#/$defs/key"},
+        "as_of": {"$ref": "#/$defs/instant"},
+        "window": {"$ref": "#/$defs/window"}
+      }
+    },
+    "metric": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "value"],
+      "properties": {
+        "state": {"enum": ["known", "partial", "unavailable"]},
+        "value": {"oneOf": [{"$ref": "#/$defs/count"}, {"type": "null"}]},
+        "reason": {"enum": ["unsupported", "not_collected", "no_evidence", "ambiguous", "incomplete", "conflict"]}
+      },
+      "oneOf": [
+        {"properties": {"state": {"const": "known"}, "value": {"$ref": "#/$defs/count"}}, "not": {"required": ["reason"]}},
+        {"properties": {"state": {"const": "partial"}, "value": {"$ref": "#/$defs/count"}}, "required": ["reason"]},
+        {"properties": {"state": {"const": "unavailable"}, "value": {"type": "null"}}, "required": ["reason"]}
+      ]
+    },
+    "result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": {"enum": ["hello", "snapshot", "subscribed", "unsubscribed", "report"]},
+        "major": {"const": 1},
+        "minor": {"type": "integer", "minimum": 0, "maximum": 65535},
+        "capabilities": {"type": "array", "items": {"$ref": "#/$defs/key"}, "uniqueItems": true, "maxItems": 64},
+        "worktree_id": {"$ref": "#/$defs/key"},
+        "subscription_id": {"$ref": "#/$defs/key"},
+        "cursor": {"$ref": "#/$defs/key"},
+        "as_of": {"$ref": "#/$defs/instant"},
+        "freshness": {"enum": ["current", "stale", "unknown"]},
+        "window": {"$ref": "#/$defs/window"},
+        "metrics": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 128,
+          "propertyNames": {"$ref": "#/$defs/key"},
+          "additionalProperties": {"$ref": "#/$defs/metric"}
+        },
+        "extensions": {
+          "type": "object", "maxProperties": 16,
+          "propertyNames": {"$ref": "#/$defs/key"}, "additionalProperties": {"type": "boolean"}
+        }
+      },
+      "oneOf": [
+        {
+          "properties": {"kind": {"const": "hello"}},
+          "propertyNames": {"enum": ["kind", "major", "minor", "capabilities", "extensions"]},
+          "required": ["major", "minor", "capabilities"]
+        },
+        {
+          "properties": {"kind": {"enum": ["subscribed", "unsubscribed"]}},
+          "propertyNames": {"enum": ["kind", "worktree_id", "subscription_id", "extensions"]},
+          "required": ["worktree_id", "subscription_id"]
+        },
+        {
+          "properties": {"kind": {"enum": ["snapshot", "report"]}},
+          "propertyNames": {"enum": ["kind", "worktree_id", "cursor", "as_of", "freshness", "metrics", "window", "extensions"]},
+          "required": ["worktree_id", "cursor", "as_of", "freshness", "metrics"],
+          "if": {"properties": {"kind": {"const": "report"}}},
+          "then": {"required": ["window"]},
+          "else": {"not": {"required": ["window"]}}
+        }
+      ]
+    },
+    "error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "message"],
+      "properties": {"code": {}, "message": {}},
+      "oneOf": [
+        {"properties": {"code": {"const": -32700}, "message": {"const": "parse_error"}}},
+        {"properties": {"code": {"const": -32600}, "message": {"const": "invalid_request"}}},
+        {"properties": {"code": {"const": -32601}, "message": {"const": "unknown_method"}}},
+        {"properties": {"code": {"const": -32602}, "message": {"const": "invalid_params"}}},
+        {"properties": {"code": {"const": -32603}, "message": {"const": "internal_error"}}},
+        {"properties": {"code": {"const": -32001}, "message": {"const": "unsupported_version"}}},
+        {"properties": {"code": {"const": -32002}, "message": {"const": "scope_denied"}}},
+        {"properties": {"code": {"const": -32003}, "message": {"const": "resync_required"}}},
+        {"properties": {"code": {"const": -32004}, "message": {"const": "cancelled"}}},
+        {"properties": {"code": {"const": -32005}, "message": {"const": "duplicate_id"}}},
+        {"properties": {"code": {"const": -32006}, "message": {"const": "unavailable"}}}
+      ]
+    }
+  }
+}

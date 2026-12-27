@@ -1,0 +1,121 @@
+# Local Monitor contract v1.0
+
+Use [observation.schema.json](v1/observation.schema.json) for adapter output and
+[rpc.schema.json](v1/rpc.schema.json) for a single client message. The two
+Draft 2020-12 schemas are self-contained. Neither changes an upstream file format.
+Both have synthetic [examples](v1/examples). This package defines the interface
+and frame codec. Service registration, storage and socket handling ship separately.
+
+## Observations
+
+An adapter assigns an opaque `worktree_id` to one registered source scope.
+For CI this can be a logical registration without a checkout. Never derive access
+from the identifier. Check the caller's actual registered scope before every read,
+replay or subscription. Revoke subscriptions on loss of access.
+
+| Field | Rule |
+| --- | --- |
+| `source`, `id` | Stable within the binding. Deduplicate by (worktree_id, source, id). A retransmission retains the ID, a real retry gets a distinct ID. |
+| `time`, `observed_at` | Source occurrence and local observation time respectively. Use UTC RFC3339 with uppercase Z and up to nine fractional digits. Group by occurrence time. |
+| `type`, `data` | Stable event kind and allowlisted evidence summary. An absent counter is unknown. |
+| `provenance` | Adapter, published/measured/estimated basis, optional opaque attempt and evidence references. Never infer an attempt from timestamps. |
+| `freshness` | Last check of the source. A stale snapshot can retain a historical result without asserting current readiness. |
+| `pyramid` | Include the entire committed context for Pyramid records that have one. Omit it for CI. Read independent checkpoints and proof freshness separately. |
+
+A later observation of the same immutable event may change `observed_at` or
+`freshness`. Conflicting kind, occurrence, evidence or context requires reconciliation.
+Never overwrite the original evidence or count a conflicting duplicate as another
+attempt. The engine's offline format projects the four fields `source`, `id`,
+`type` and `time` **after** validating and separating bindings. Drop no evidence
+needed for attribution before reconciling the source.
+
+A sender must use opaque, non-sensitive identifiers. Keep absolute paths, raw session
+IDs, transcripts, executable arguments, authentication material and mutation guards
+out of keys as well as values and diagnostics. Only emit recognized fields.
+
+## Wire format
+
+The client opens a per-user local stream. Frame each message as a 4-byte unsigned
+big-endian body length followed by exactly that many UTF-8 bytes. Allow 1–262144
+bytes per body, one JSON object and at most 32 nested containers. Reject batches,
+duplicate object keys (including escaped spellings), invalid UTF-8 and appended
+values. The JSONL examples contain one **body** per line. Do not send line delimiters
+or a byte-order mark. Serialize writes per connection. Set deadlines in the transport.
+Read an entire frame before interpreting it. Close on truncation, invalid length or
+write failure. A clean EOF at the start of a header is a normal disconnect.
+
+[frame.go](frame.go) enforces framing and JSON structure only. Apply schema,
+negotiation, request correlation and scope checks at the endpoint. Keep at most
+one outstanding request per nonempty string ID per connection. Never accept the
+same response twice. Notifications have no ID and receive no response.
+
+## Request flow
+
+1. Start with `monitor.hello` and the highest supported major/minor. Match major 1,
+   choose the lower minor, and obey advertised capability names. An incompatible
+   major returns `unsupported_version` and ends the session. Ignore unknown
+   capability names and optional boolean flags in `extensions`. Adding a required
+   field or changing a field's meaning requires a new major.
+2. `monitor.snapshot` returns one worktree's committed view and an opaque cursor
+   atomically. Bind each response to its request ID, expected result kind,
+   worktree and local workspace generation. Never order cursor strings or reuse
+   them across registrations.
+3. `monitor.subscribe` takes `after` from that snapshot. Register the stream and
+   cover all later publications in the same operation. Acknowledge with
+   `subscribed` and a connection-local subscription ID **before** sending any
+   notifications. An update between the read and subscription must produce a
+   change hint or explicit resynchronization. Repeating a hint is harmless.
+4. `monitor.changed` invalidates the view. Fetch the latest snapshot, coalescing
+   bursts and repeating the read if a newer hint arrived while it was in flight.
+   Keep queues bounded. `monitor.resync` retires the subscription. On overflow,
+   reset or expired cursor, reread a full snapshot and subscribe from its cursor.
+   On reconnect negotiate again and resume from the last applied snapshot cursor.
+5. `monitor.unsubscribe` retires one handle in its scope. Drop any late reply from
+   a retired binding, including a rapid A → B → A switch. `monitor.cancel` is a
+   best-effort notification naming an outstanding request. The original request
+   gets exactly one terminal reply, either the completed result or `cancelled`.
+6. `monitor.report` uses a fixed `as_of` cutoff and a half-open interval of local
+   calendar dates [start, end) in an explicit IANA zone. Validate the zone and
+   nonempty interval, including DST changes. Echo both window and cutoff.
+
+An available count has state `known`, including a measured zero. A `partial`
+quantity includes its known subtotal and a reason. An `unavailable` quantity
+has a null value and a reason. Keep measured and estimated series separate.
+Older clients skip unknown metric names. Receipt and event counts do not establish
+model usage or an audit verdict.
+
+## Error behavior
+
+| Code | Meaning | Client action |
+| --- | --- | --- |
+| -32700, -32600 | Malformed JSON or invalid request | Discard the message. A null ID is permitted only when the request cannot be identified. |
+| -32601, -32602 | Unknown method or invalid parameters | Check advertised capabilities and the request schema. |
+| -32603, -32006 | Internal error or temporarily unavailable | Show freshness and retry with bounded backoff. |
+| -32001 | Unsupported protocol version | Stop and report the mismatch. |
+| -32002 | Scope denied | Clear the view and revoke the subscription. |
+| -32003 | Resync required | Request a new snapshot before subscribing. |
+| -32004 | Cancelled | Retire the request. |
+| -32005 | Duplicate outstanding ID | Stop using the ambiguous connection and negotiate again. |
+
+Use the fixed error names in the schema instead of forwarding host messages.
+See [normal delivery](v1/examples/orca.jsonl), [recovery](v1/examples/recovery.jsonl),
+[version mismatch](v1/examples/unsupported.jsonl) and [standalone CI](v1/examples/ci.jsonl).
+The CI input has two attempts in A, one replay in A, and one event in B with the
+same source ID. Expect two unique events in A and one in B.
+
+## Verify
+
+From the repository root, use Go 1.25+ and a Python 3.10+ test environment with
+`jsonschema>=4.26,<5`. Python is used only by the independent schema verifier.
+The Go package uses only the standard library.
+
+```sh
+GO111MODULE=off go vet ./protocol/...
+GO111MODULE=off go test -race ./protocol/...
+python3 -B protocol/test_contract.py -v
+(cd protocol/v1/examples && shasum -a 256 -c SHA256SUMS)
+```
+
+The Go tests run offline, including before the engine module lands. They replay
+single-byte and combined-frame input. The Python client independently validates
+the schemas, message sequence, error cases, project boundaries and resubscription.

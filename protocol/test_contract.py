@@ -1,0 +1,279 @@
+"""Independent Python consumer of the v1 contract fixtures. No service required."""
+from datetime import datetime
+from pathlib import Path
+import json
+import struct
+import unittest
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from jsonschema import Draft202012Validator, FormatChecker, ValidationError
+
+BASE = Path(__file__).parent / "v1"
+EXAMPLES = BASE / "examples"
+FORMATS = FormatChecker()
+
+
+@FORMATS.checks("date-time", raises=ValueError)
+def utc_instant(text):
+    if not isinstance(text, str):
+        return True
+    # The schema also restricts this to RFC3339 UTC with at most nine fractional digits.
+    return text.endswith("Z") and bool(datetime.fromisoformat(text[:-1] + "+00:00"))
+
+
+def schema(name):
+    value = json.loads((BASE / (name + ".schema.json")).read_bytes())
+    Draft202012Validator.check_schema(value)
+    return Draft202012Validator(value, format_checker=FORMATS)
+
+
+RPC = schema("rpc")
+OBSERVATION = schema("observation")
+
+
+def unique(pairs):
+    fields = dict(pairs)
+    if len(pairs) != len(fields):
+        raise ValueError("repeated key")
+    return fields
+
+
+def decode(data):
+    return json.loads(data.decode("utf-8"), object_pairs_hook=unique)
+
+
+def rows(name):
+    return (EXAMPLES / (name + ".jsonl")).read_bytes().splitlines()
+
+
+def stream(frags):
+    buf = bytearray()
+    for frag in frags:
+        buf.extend(frag)
+        while len(buf) >= 4:
+            length, = struct.unpack_from(">I", buf)
+            if not 0 < length <= 262144:
+                raise ValueError("invalid size")
+            if len(buf) < length + 4:
+                break
+            msg = decode(buf[4:length + 4])
+            RPC.validate(msg)
+            yield msg
+            del buf[:length + 4]
+    if buf:
+        raise ValueError("truncated frame")
+
+
+class Client:
+    """Small transcript oracle, not a production endpoint."""
+
+    def __init__(self):
+        self.ready = False
+        self.capabilities = set()
+        self.pending = {}
+        self.scopes = {}
+        self.refresh = set()
+        self.generations = {}
+        self.latest_snapshot = {}
+        self.metrics = {}
+        self.closed = False
+
+    def invalidate(self, scope):
+        self.refresh.add(scope)
+        self.generations[scope] = self.generations.get(scope, 0) + 1
+
+    def step(self, message):
+        RPC.validate(message)
+        if self.closed:
+            raise ValueError("message after incompatible version")
+        rid = message.get("id")
+        if "method" in message:
+            method = message["method"].split(".")[1]
+            params = message["params"]
+            if not self.ready and method != "hello":
+                raise ValueError("negotiate first")
+            if method in ("report", "subscribe", "snapshot", "cancel") and method not in self.capabilities:
+                raise ValueError("unsupported capability")
+            if method == "report":
+                window = params["window"]
+                if window["start"] >= window["end"]:
+                    raise ValueError("empty or reversed window")
+                try:
+                    ZoneInfo(window["time_zone"])
+                except ZoneInfoNotFoundError as error:
+                    raise ValueError("unknown time zone") from error
+            if method == "cancel":
+                if params["request_id"] not in self.pending:
+                    raise ValueError("no such request")
+            elif method in ("changed", "resync"):
+                handle = params["subscription_id"]
+                scope = self.scopes.get(handle)
+                if scope != params["worktree_id"]:
+                    raise ValueError("wrong scope or expired subscription")
+                self.invalidate(scope)
+                if method == "resync":
+                    del self.scopes[handle]
+            else:
+                if rid in self.pending:
+                    raise ValueError("duplicate pending ID")
+                if method == "subscribe" and params["worktree_id"] in self.refresh:
+                    raise ValueError("snapshot required")
+                scope = params.get("worktree_id")
+                if method == "snapshot":
+                    self.latest_snapshot[scope] = rid
+                self.pending[rid] = (method, params, self.generations.get(scope, 0))
+            return
+
+        if rid not in self.pending:
+            raise ValueError("response without request")
+        method, params, generation = self.pending.pop(rid)
+        if "error" in message:
+            code = message["error"]["code"]
+            if code == -32001:
+                self.closed = True
+            elif code == -32003:
+                self.invalidate(params["worktree_id"])
+            return
+        result = message["result"]
+        expected = {"subscribe": "subscribed", "unsubscribe": "unsubscribed"}.get(method, method)
+        if result["kind"] != expected or result.get("worktree_id") != params.get("worktree_id"):
+            raise ValueError("response mismatch")
+        if method == "hello":
+            if result["major"] != params["major"] or result["minor"] > params["minor"]:
+                raise ValueError("incompatible version")
+            self.ready = True
+            self.capabilities = set(result["capabilities"])
+        elif method == "subscribe":
+            handle = result["subscription_id"]
+            if handle in self.scopes:
+                raise ValueError("duplicate subscription")
+            self.scopes[handle] = result["worktree_id"]
+        elif method == "unsubscribe":
+            handle = result["subscription_id"]
+            if handle != params["subscription_id"] or self.scopes.pop(handle, None) != params["worktree_id"]:
+                raise ValueError("unknown subscription")
+        elif method == "snapshot":
+            scope = result["worktree_id"]
+            # Cursors are opaque. Retire only hints that predate this read.
+            if self.latest_snapshot.get(scope) != rid:
+                return
+            if generation == self.generations.get(scope, 0):
+                self.refresh.discard(scope)
+            self.metrics = result["metrics"]
+        elif method == "report":
+            if any(result[key] != params[key] for key in ("window", "as_of")):
+                raise ValueError("wrong report interval")
+
+
+class Contracts(unittest.TestCase):
+    def test_observations(self):
+        seen = set()
+        for fixture in ("ci", "pyramid"):
+            for line in rows(fixture):
+                event = decode(line)
+                OBSERVATION.validate(event)
+                self.assertEqual("pyramid" in event, fixture == "pyramid")
+                seen.add((event["worktree_id"], event["source"], event["id"]))
+        self.assertEqual(len(seen), 4)  # two CI attempts, another project, one Pyramid event
+
+    def test_rejections(self):
+        for name, validator in (("invalid-rpc", RPC), ("invalid-observation", OBSERVATION)):
+            for line in rows(name):
+                with self.subTest(name=name, line=line), self.assertRaises(ValidationError):
+                    validator.validate(decode(line))
+
+    def test_independent_transport(self):
+        for sample in ("orca", "recovery", "unsupported"):
+            payload = rows(sample)
+            buf = b"".join(struct.pack(">I", len(b)) + b for b in payload)
+            for chunks in ([buf], (buf[x:x+3] for x in range(0, len(buf), 3))):
+                client = Client()
+                decoded = list(stream(chunks))
+                self.assertEqual(decoded, list(map(decode, payload)))
+                for msg in decoded:
+                    client.step(msg)
+                self.assertFalse(client.pending or client.refresh)
+                self.assertEqual(client.closed, sample == "unsupported")
+                if sample == "orca":
+                    self.assertFalse(client.scopes)
+                    self.assertEqual(client.metrics["failed"], {"state": "known", "value": 0})
+                    self.assertEqual(client.metrics["implemented"]["value"], 1)
+                    self.assertEqual(client.metrics["measured_tokens"]["state"], "partial")
+                    self.assertIsNone(client.metrics["coverage"]["value"])
+                elif sample == "recovery":
+                    self.assertEqual(client.scopes, {"s2": "wt_alpha"})
+
+    def test_invalid_transport(self):
+        for bad in (b"\x00", struct.pack(">I", 0), struct.pack(">I", 262145),
+                    struct.pack(">I", 3) + b"{}"):
+            with self.assertRaises(ValueError):
+                list(stream([bad]))
+        for bad in (b"{", b"\xff", b'{"id":1,"id":2}'):
+            with self.assertRaises(ValueError):
+                list(stream([struct.pack(">I", len(bad)) + bad]))
+
+    def test_pending_id_and_scope(self):
+        hello, ack, read, snapshot, subscribe, ready, hint = map(decode, rows("orca")[:7])
+        client = Client()
+        with self.assertRaisesRegex(ValueError, "negotiate"):
+            client.step(read)
+        client.step(hello)
+        client.step(ack)
+        client.step(read)
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            client.step(read)
+        client.step(snapshot)
+        client.step(subscribe)
+        client.step(ready)
+        hint["params"]["worktree_id"] = "wt_beta"
+        with self.assertRaisesRegex(ValueError, "scope"):
+            client.step(hint)
+
+    def test_hint_during_snapshot_needs_another_read(self):
+        frames = list(map(decode, rows("orca")))
+        client = Client()
+        for frame in frames[:8]:
+            client.step(frame)
+        hint, request, response = frames[6:9]
+        client.step(dict(hint, params=dict(hint["params"], cursor="c2")))
+        client.step(response)  # c1 was requested before the c2 notification.
+        self.assertEqual(client.refresh, {"wt_alpha"})
+        client.step(dict(request, id="slow"))
+        client.step(dict(request, id="latest"))
+        latest = dict(response["result"], cursor="c2", metrics={"failed": {"state": "known", "value": 4}})
+        client.step(dict(response, id="latest", result=latest))
+        self.assertFalse(client.refresh)
+        client.step(dict(response, id="slow"))
+        self.assertEqual(client.metrics["failed"]["value"], 4)
+
+    def test_report_and_capabilities(self):
+        hello, ack, *rest = map(decode, rows("orca"))
+        report = next(m for m in rest if m.get("method") == "monitor.report")
+        client = Client()
+        client.step(hello)
+        client.step(ack)
+        report["params"]["window"]["time_zone"] = "Example/Invalid"
+        with self.assertRaisesRegex(ValueError, "time zone"):
+            client.step(report)
+        report["params"]["window"]["end"] = report["params"]["window"]["start"]
+        with self.assertRaisesRegex(ValueError, "window"):
+            client.step(report)
+        client = Client()
+        client.step(hello)
+        ack["result"]["capabilities"].remove("report")
+        client.step(ack)
+        with self.assertRaisesRegex(ValueError, "capability"):
+            client.step(report)
+
+    def test_recovery_requires_fresh_snapshot(self):
+        frames = list(map(decode, rows("recovery")))
+        client = Client()
+        for frame in frames[:4]:
+            client.step(frame)
+        self.assertEqual(client.refresh, {"wt_alpha"})
+        with self.assertRaisesRegex(ValueError, "snapshot required"):
+            client.step(frames[6])
+
+
+if __name__ == "__main__":
+    unittest.main()
