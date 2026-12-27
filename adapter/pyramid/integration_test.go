@@ -28,6 +28,18 @@ func fixtureCLI(t *testing.T, cfg Config, command string, args ...string) []byte
 	return out
 }
 
+func completePublication(t *testing.T, view Snapshot) {
+	t.Helper()
+	if len(view.Observations) != view.Context.GraphVersion {
+		t.Fatalf("native chain has %d observations for graph version %d", len(view.Observations), view.Context.GraphVersion)
+	}
+	for i, e := range view.Observations {
+		if e.Pyramid.GraphVersion != i+1 {
+			t.Fatalf("missing graph version %d", i+1)
+		}
+	}
+}
+
 func TestReleasedCLI(t *testing.T) {
 	for _, example := range []struct{ asset, mode string }{
 		{"example-plan.json", "legacy-unbound"},
@@ -44,6 +56,7 @@ func TestReleasedCLI(t *testing.T) {
 			log := &trace{cfg: cfg, t: t}
 			r := log.reader()
 			active := log.poll(r, 4)
+			completePublication(t, active)
 			if active.Progress == nil || active.Progress.Primary == 0 || active.Progress.Executable == 0 || active.Progress.Implemented != 0 || active.Progress.WithCriteria > active.Progress.Executable || active.Revision.Commit == "" || active.Revision.BranchKey == "" {
 				t.Fatal("incomplete delivery evidence")
 			}
@@ -66,6 +79,7 @@ func TestReleasedCLI(t *testing.T) {
 				fixtureCLI(t, cfg, "take", "--actor", "fixture", "--node", "RESEARCH-101")
 				fixtureCLI(t, cfg, "update", "--actor", "fixture", "--node", "RESEARCH-101", "--status", "blocked", "--reason", "synthetic")
 				blocked := log.poll(r, 5)
+				completePublication(t, blocked)
 				if !slices.Contains(blocked.Current.Blocked, "RESEARCH-101") || len(blocked.Continuations) != 1 || blocked.Continuations[0].Execution != "working" {
 					t.Fatal("blocked execution lost its continuation")
 				}
@@ -78,6 +92,7 @@ func TestReleasedCLI(t *testing.T) {
 			}
 			fixtureCLI(t, cfg, "restore", "--actor", "planner", "--reason", "synthetic", "--archive", "PLAN-001")
 			restored := log.poll(r, 4)
+			completePublication(t, restored)
 			if restored.Context.GraphVersion != 3 || restored.Lifecycle != "active" || !slices.Equal(restored.Current.Ready, active.Current.Ready) ||
 				len(restored.Observations) != 3 || restored.Observations[2].Type != "pyramid.plan.restored" {
 				t.Fatal("restore mismatch")
@@ -99,6 +114,7 @@ func TestReleasedCLI(t *testing.T) {
 			}
 			fixtureCLI(t, cfg, "pause", "--actor", "fixture", "--node", "RESEARCH-101", "--reason", "hold", "--handoff", asset("example-handoff-draft.json"))
 			paused := log.poll(r, 5)
+			completePublication(t, paused)
 			if paused.Context.GraphVersion != 5 || !slices.Equal(paused.Current.Paused, []string{"RESEARCH-101"}) ||
 				!slices.Equal(paused.Continuations, []Continuation{{"RESEARCH-101", "paused", true, true, "unknown"}}) {
 				t.Fatal("pause mismatch")

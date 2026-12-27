@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-func history(m map[string]Metric, events []Event, c Current) {
+func history(m map[string]Metric, events []Event) {
 	counts := map[string][]Reference{}
 	first := map[string]bool{}
 	submitted := map[string]bool{}
@@ -13,7 +13,7 @@ func history(m map[string]Metric, events []Event, c Current) {
 	var judged, work []Reference
 	var pass uint64
 	missingSubject, excluded, unlinked := 0, 0, 0
-	for _, e := range events {
+	for i, e := range events {
 		ref := e.Reference
 		switch e.Kind {
 		case "task.implemented":
@@ -49,7 +49,9 @@ func history(m map[string]Metric, events []Event, c Current) {
 				missingSubject++
 				continue
 			}
-			if first[e.Subject] {
+			// A missing publication or an earlier unlinked verdict could
+			// contain this subject's actual first review.
+			if first[e.Subject] || e.Version != i+1 || missingSubject > 0 {
 				excluded++
 				continue
 			}
@@ -91,22 +93,30 @@ type interval struct {
 func elapsed(events []Event) Metric {
 	open := map[string]Event{}
 	spans := []interval{}
-	omitted := 0
+	omitted, previous := 0, 0
 	for _, e := range events {
-		if e.Kind == "plan.restored" || e.Kind == "plan.replanned" {
+		if e.Version != previous+1 || e.Kind == "plan.restored" || e.Kind == "plan.replanned" {
 			omitted += len(open)
 			clear(open)
 		}
-		if e.Subject == "" {
+		previous = e.Version
+		starts := e.Kind == "task.taken" || e.Kind == "task.resumed" || e.Kind == "task.reclaimed-expired"
+		ends := e.Kind == "task.paused" || e.Kind == "task.implemented" || e.Kind == "task.blocked" || e.Kind == "task.release"
+		if !starts && !ends {
 			continue
 		}
-		switch e.Kind {
-		case "task.taken", "task.resumed":
+		if e.Subject == "" {
+			// An unbound transition could have interrupted any open span.
+			omitted += 1 + len(open)
+			clear(open)
+			continue
+		}
+		if starts {
 			if _, ok := open[e.Subject]; ok {
 				omitted++
 			}
 			open[e.Subject] = e
-		case "task.paused", "task.implemented", "task.blocked", "task.release":
+		} else {
 			started, ok := open[e.Subject]
 			delete(open, e.Subject)
 			if !ok || started.Revision != e.Revision || e.OccurredAt.Before(started.OccurredAt) {
@@ -125,6 +135,7 @@ func elapsed(events []Event) Metric {
 		return result
 	}
 	var total uint64
+	var fractions time.Duration
 	var end time.Time
 	for _, p := range spans {
 		result.References = append(result.References, p.from, p.to)
@@ -134,10 +145,14 @@ func elapsed(events []Event) Metric {
 		if p.start.Before(end) {
 			p.start = end
 		}
-		total += uint64(p.end.UnixMilli() - p.start.UnixMilli())
+		// Retain fractions across disjoint spans. Rounding timestamps
+		// separately can turn a microsecond across a boundary into 1 ms.
+		d := p.end.Sub(p.start)
+		total += uint64(d / time.Millisecond)
+		fractions += d % time.Millisecond
 		end = p.end
 	}
-	result.Value = ptr(total)
+	result.Value = ptr(total + uint64(fractions/time.Millisecond))
 	result.State = "known"
 	result.Reason = ""
 	if omitted > 0 {

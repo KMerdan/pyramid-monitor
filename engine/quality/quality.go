@@ -63,6 +63,9 @@ type Report struct {
 	Metrics      map[string]Metric
 	CoverageGate string
 	LinkedCommit string
+	// MissingVersions counts gaps in the publication chain. Omitted on
+	// each metric separately counts observed records excluded by its rule.
+	MissingVersions int
 }
 
 var (
@@ -217,16 +220,29 @@ func Analyze(c Current, events []Event) (Report, error) {
 			return Report{}, ErrInput
 		}
 	}
-	history(r.Metrics, ordered, c)
-	if err := performance(r.Metrics, ordered); err != nil {
+	// Core commits one event per graph version. Count absent publications
+	// only after deduplication. An explicitly empty population differs from
+	// a nonempty but interrupted chain.
+	if len(ordered) > 0 {
+		r.MissingVersions = c.Version - len(ordered)
+	}
+	derived := make(map[string]Metric)
+	history(derived, ordered)
+	if err := performance(derived, ordered); err != nil {
 		return Report{}, err
 	}
-	// A metric without positive samples points to the inspected population.
-	for key, metric := range r.Metrics {
+	// A gap reduces confidence in history, never in the independent status.
+	for key, metric := range derived {
+		if r.MissingVersions > 0 {
+			metric.State, metric.Reason = "partial", "incomplete"
+			if metric.Samples == 0 || metric.Value == nil {
+				metric.State, metric.Value = "unavailable", nil
+			}
+		}
 		if len(metric.References) == 0 {
 			metric.References = []Reference{{Worktree: c.Worktree, Plan: c.Plan, Context: c.Context, Revision: c.Revision, Version: c.Version, ID: "history", ObservedAt: c.At}}
-			r.Metrics[key] = metric
 		}
+		r.Metrics[key] = metric
 	}
 	return r, nil
 }

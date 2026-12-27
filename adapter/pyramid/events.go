@@ -48,7 +48,7 @@ func (e event) evidence() (Evidence, bool) {
 	switch e.Type {
 	case "plan.created", "plan.replanned", "plan.archived", "plan.restored", "plan.completed", "task.expanded", "task.amended", "assurance.baseline-assessed", "assurance.impact-updated":
 		data.Phase = "plan"
-	case "task.taken", "task.paused", "task.resumed", "task.reopened", "task.blocked", "task.at-risk", "task.clear", "task.release":
+	case "task.taken", "task.reclaimed-expired", "task.paused", "task.resumed", "task.reopened", "task.blocked", "task.at-risk", "task.clear", "task.release":
 		data.Phase = "execute"
 	case "task.implemented":
 		data.Phase, data.Outcome = "execute", "implemented"
@@ -79,7 +79,9 @@ func (r *Reader) events(ctx context.Context, p publication, observed time.Time) 
 		return nil, ErrLimit
 	}
 	seen := make(map[int]bool)
-	result := make([]Observation, 0, len(names))
+	// A nonempty publication with no attributable event kinds provides
+	// no usable history. Preserve nil so callers do not infer known zeroes.
+	var result []Observation
 	remaining := int64(maxBytes)
 	for _, name := range names {
 		if err := ctx.Err(); err != nil {

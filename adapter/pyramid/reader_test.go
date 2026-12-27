@@ -233,3 +233,26 @@ func TestProcessBounds(t *testing.T) {
 		t.Errorf("cancellation: %v", err)
 	}
 }
+
+func TestReclaimedLeaseIsExecutionEvidence(t *testing.T) {
+	data, ok := (event{Type: "task.reclaimed-expired", Node: "T1"}).evidence()
+	if !ok || data != (Evidence{Subject: "T1", Phase: "execute"}) {
+		t.Fatal("lost lease transition")
+	}
+}
+
+func TestUnsupportedPublicationDoesNotImplyEmptyHistory(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	must(t, err)
+	r := Reader{config: Config{Root: root, WorktreeID: "tree"}}
+	p := publication{
+		binding: binding{plan: "PLAN-001"}, event: "ev1",
+		context: Context{PlanID: "PLAN-001", PlanRevision: 1, GraphVersion: 1, ContextID: "CTX-" + strings.Repeat("B", 32)},
+	}
+	write(t, filepath.Join(root, ".pyramid", "events", "ev1.json"), `{"schema":"pyramid-event-v1","id":"ev1","type":"future.kind","at":"2026-12-20T00:00:00Z","plan_id":"PLAN-001","plan_revision":1,"graph_version":1,"context_id":"CTX-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"}`)
+	events, err := r.events(t.Context(), p, fixedClock)
+	must(t, err)
+	if events != nil {
+		t.Fatal("all event kinds unsupported but history marked available")
+	}
+}
