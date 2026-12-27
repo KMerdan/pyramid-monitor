@@ -1,0 +1,2439 @@
+{
+  "at": "2026-12-27T07:42:49+00:00",
+  "commit": "4859151ce87ed72919d62051dbd77272c5c5faee",
+  "system": {
+    "os": "Darwin",
+    "kernel": "27.2.0",
+    "arch": "arm64",
+    "cpus": 16,
+    "python": "3.15.3",
+    "git": "git version 2.54.0 (Apple Git-157)",
+    "go": "go version go1.27.5 darwin/arm64",
+    "node": "v23.11.1",
+    "macOS": "27.2.1",
+    "model": "Mac16,6",
+    "ram_bytes": 68719476736,
+    "pyramid": "5.3.0"
+  },
+  "scripts_sha256": {
+    "pyramid": "d45b2ff74486dfe12ef37ef66c68525345a8123758d5354e81a9f50c4799bcf6",
+    "prototype": "62e04b897f923eb116f816d754094f6c11985972d2b77dbd856511e489c9b099"
+  },
+  "prototype": {
+    "initial": [
+      {
+        "graph": 2,
+        "blocked": 3
+      },
+      {
+        "graph": 3,
+        "blocked": 4
+      },
+      {
+        "graph": 2,
+        "blocked": 3
+      },
+      {
+        "graph": 3,
+        "blocked": 4
+      },
+      {
+        "graph": 2,
+        "blocked": 3
+      },
+      {
+        "graph": 3,
+        "blocked": 4
+      }
+    ],
+    "cold": [
+      {
+        "project_ms": [
+          1453.815,
+          1477.967,
+          1409.029,
+          1442.471,
+          1432.503,
+          1309.201
+        ],
+        "reader_ms": [
+          1452.33,
+          1405.872,
+          1453.815,
+          1477.967,
+          1409.029,
+          1442.471,
+          1432.503,
+          1309.201
+        ],
+        "head_bracket_ms": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "python": [
+          [
+            3,
+            12
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ]
+        ],
+        "graph": [
+          2,
+          3,
+          2,
+          3,
+          2,
+          3
+        ],
+        "blocked": [
+          3,
+          4,
+          3,
+          4,
+          3,
+          4
+        ],
+        "intermediate": 0,
+        "resource": {
+          "cpu_us": 425458,
+          "fds": 12,
+          "heap_bytes": 15003464,
+          "goroutines": null,
+          "elapsed_ms": 1478.626,
+          "rss_bytes": 146079744
+        },
+        "process_tree_cpu_ms": 8616.919
+      },
+      {
+        "project_ms": [
+          882.738,
+          875.685,
+          908.552,
+          861.534,
+          861.655,
+          875.644
+        ],
+        "reader_ms": [
+          882.738,
+          849.71,
+          861.489,
+          875.685,
+          908.552,
+          861.534,
+          861.655,
+          875.644
+        ],
+        "head_bracket_ms": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "python": [
+          [
+            3,
+            12
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ]
+        ],
+        "graph": [
+          2,
+          3,
+          2,
+          3,
+          2,
+          3
+        ],
+        "blocked": [
+          3,
+          4,
+          3,
+          4,
+          3,
+          4
+        ],
+        "intermediate": 0,
+        "resource": {
+          "cpu_us": 419325,
+          "fds": 12,
+          "heap_bytes": 14363200,
+          "goroutines": null,
+          "elapsed_ms": 909.152,
+          "rss_bytes": 147259392
+        },
+        "process_tree_cpu_ms": 8173.239
+      },
+      {
+        "project_ms": [
+          830.413,
+          841.861,
+          830.247,
+          819.622,
+          830.334,
+          842.086
+        ],
+        "reader_ms": [
+          830.298,
+          830.413,
+          830.379,
+          841.861,
+          830.247,
+          819.622,
+          830.334,
+          842.086
+        ],
+        "head_bracket_ms": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "python": [
+          [
+            3,
+            12
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ]
+        ],
+        "graph": [
+          2,
+          3,
+          2,
+          3,
+          2,
+          3
+        ],
+        "blocked": [
+          3,
+          4,
+          3,
+          4,
+          3,
+          4
+        ],
+        "intermediate": 0,
+        "resource": {
+          "cpu_us": 390035,
+          "fds": 12,
+          "heap_bytes": 14845512,
+          "goroutines": null,
+          "elapsed_ms": 842.65,
+          "rss_bytes": 145637376
+        },
+        "process_tree_cpu_ms": 8003.989
+      },
+      {
+        "project_ms": [
+          862.975,
+          852.843,
+          855.024,
+          851.785,
+          863.196,
+          858.062
+        ],
+        "reader_ms": [
+          862.769,
+          855.144,
+          862.975,
+          852.843,
+          855.024,
+          851.785,
+          863.196,
+          858.062
+        ],
+        "head_bracket_ms": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "python": [
+          [
+            3,
+            12
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ]
+        ],
+        "graph": [
+          2,
+          3,
+          2,
+          3,
+          2,
+          3
+        ],
+        "blocked": [
+          3,
+          4,
+          3,
+          4,
+          3,
+          4
+        ],
+        "intermediate": 0,
+        "resource": {
+          "cpu_us": 378488,
+          "fds": 12,
+          "heap_bytes": 13726448,
+          "goroutines": null,
+          "elapsed_ms": 863.699,
+          "rss_bytes": 148078592
+        },
+        "process_tree_cpu_ms": 40167.907
+      }
+    ],
+    "steady": [
+      {
+        "project_ms": [
+          1083.022,
+          1079.72,
+          1088.551,
+          1079.467,
+          1061.836,
+          1088.573
+        ],
+        "reader_ms": [
+          1033.603,
+          1083.022,
+          1079.499,
+          1079.72,
+          1088.551,
+          1079.467,
+          1061.836,
+          1088.573
+        ],
+        "head_bracket_ms": [
+          2.609,
+          2.635,
+          2.556,
+          2.624,
+          2.554,
+          2.516
+        ],
+        "python": [
+          [
+            3,
+            12
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ]
+        ],
+        "graph": [
+          3,
+          4,
+          3,
+          4,
+          3,
+          4
+        ],
+        "blocked": [
+          4,
+          3,
+          4,
+          3,
+          4,
+          3
+        ],
+        "intermediate": 0,
+        "resource": {
+          "cpu_us": 501484,
+          "fds": 12,
+          "heap_bytes": 15682136,
+          "goroutines": null,
+          "elapsed_ms": 2105.116,
+          "rss_bytes": 149192704
+        }
+      },
+      {
+        "project_ms": [
+          905.051,
+          907.603,
+          1012.266,
+          1030.461,
+          1002.805,
+          1017.992
+        ],
+        "reader_ms": [
+          905.051,
+          867.895,
+          893.965,
+          907.603,
+          1012.266,
+          1030.461,
+          1002.805,
+          1017.992
+        ],
+        "head_bracket_ms": [
+          2.52,
+          2.571,
+          2.534,
+          2.527,
+          2.531,
+          2.549
+        ],
+        "python": [
+          [
+            3,
+            12
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ]
+        ],
+        "graph": [
+          4,
+          5,
+          4,
+          5,
+          4,
+          5
+        ],
+        "blocked": [
+          3,
+          4,
+          3,
+          4,
+          3,
+          4
+        ],
+        "intermediate": 0,
+        "resource": {
+          "cpu_us": 649059,
+          "fds": 12,
+          "heap_bytes": 17023768,
+          "goroutines": null,
+          "elapsed_ms": 3291.446,
+          "rss_bytes": 150355968
+        }
+      },
+      {
+        "project_ms": [
+          941.116,
+          942.076,
+          998.891,
+          1002.271,
+          997.918,
+          995.436
+        ],
+        "reader_ms": [
+          941.116,
+          940.447,
+          940.514,
+          942.076,
+          998.891,
+          1002.271,
+          997.918,
+          995.436
+        ],
+        "head_bracket_ms": [
+          2.31,
+          2.546,
+          2.52,
+          2.419,
+          2.443,
+          2.528
+        ],
+        "python": [
+          [
+            3,
+            12
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ]
+        ],
+        "graph": [
+          5,
+          6,
+          5,
+          6,
+          5,
+          6
+        ],
+        "blocked": [
+          4,
+          3,
+          4,
+          3,
+          4,
+          3
+        ],
+        "intermediate": 0,
+        "resource": {
+          "cpu_us": 776451,
+          "fds": 12,
+          "heap_bytes": 20969488,
+          "goroutines": null,
+          "elapsed_ms": 4445.68,
+          "rss_bytes": 158138368
+        }
+      },
+      {
+        "project_ms": [
+          938.792,
+          950.064,
+          992.888,
+          995.698,
+          1001.132,
+          1001.146
+        ],
+        "reader_ms": [
+          932.633,
+          938.792,
+          922.201,
+          950.064,
+          992.888,
+          995.698,
+          1001.132,
+          1001.146
+        ],
+        "head_bracket_ms": [
+          2.579,
+          2.616,
+          2.542,
+          2.6,
+          2.567,
+          2.54
+        ],
+        "python": [
+          [
+            3,
+            12
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ]
+        ],
+        "graph": [
+          6,
+          7,
+          6,
+          7,
+          6,
+          7
+        ],
+        "blocked": [
+          3,
+          4,
+          3,
+          4,
+          3,
+          4
+        ],
+        "intermediate": 0,
+        "resource": {
+          "cpu_us": 905691,
+          "fds": 12,
+          "heap_bytes": 21819400,
+          "goroutines": null,
+          "elapsed_ms": 5603.798,
+          "rss_bytes": 159006720
+        }
+      }
+    ],
+    "traffic": {
+      "views": 40,
+      "hints": null
+    },
+    "idle": [
+      {
+        "cpu_us": 905846,
+        "fds": 12,
+        "heap_bytes": 21829752,
+        "goroutines": null,
+        "elapsed_ms": 5607.066,
+        "rss_bytes": 159006720
+      },
+      {
+        "cpu_us": 906327,
+        "fds": 12,
+        "heap_bytes": 21840176,
+        "goroutines": null,
+        "elapsed_ms": 6616.206,
+        "rss_bytes": 159006720
+      },
+      {
+        "cpu_us": 907610,
+        "fds": 12,
+        "heap_bytes": 21851288,
+        "goroutines": null,
+        "elapsed_ms": 7633.807,
+        "rss_bytes": 159006720
+      },
+      {
+        "cpu_us": 942006,
+        "fds": 12,
+        "heap_bytes": 12020032,
+        "goroutines": null,
+        "elapsed_ms": 8650.673,
+        "rss_bytes": 146685952
+      },
+      {
+        "cpu_us": 972682,
+        "fds": 12,
+        "heap_bytes": 11806400,
+        "goroutines": null,
+        "elapsed_ms": 9670.042,
+        "rss_bytes": 142524416
+      },
+      {
+        "cpu_us": 973944,
+        "fds": 12,
+        "heap_bytes": 11823496,
+        "goroutines": null,
+        "elapsed_ms": 10685.817,
+        "rss_bytes": 142524416
+      },
+      {
+        "cpu_us": 974225,
+        "fds": 12,
+        "heap_bytes": 11839872,
+        "goroutines": null,
+        "elapsed_ms": 11693.118,
+        "rss_bytes": 142524416
+      },
+      {
+        "cpu_us": 976277,
+        "fds": 12,
+        "heap_bytes": 11997384,
+        "goroutines": null,
+        "elapsed_ms": 12701.776,
+        "rss_bytes": 142704640
+      },
+      {
+        "cpu_us": 977206,
+        "fds": 12,
+        "heap_bytes": 12011176,
+        "goroutines": null,
+        "elapsed_ms": 13715.891,
+        "rss_bytes": 142721024
+      },
+      {
+        "cpu_us": 978512,
+        "fds": 12,
+        "heap_bytes": 12024968,
+        "goroutines": null,
+        "elapsed_ms": 14733.026,
+        "rss_bytes": 142737408
+      },
+      {
+        "cpu_us": 982704,
+        "fds": 12,
+        "heap_bytes": 12177512,
+        "goroutines": null,
+        "elapsed_ms": 15748.53,
+        "rss_bytes": 142868480
+      },
+      {
+        "cpu_us": 983999,
+        "fds": 12,
+        "heap_bytes": 12191304,
+        "goroutines": null,
+        "elapsed_ms": 16764.99,
+        "rss_bytes": 142884864
+      }
+    ],
+    "idle_python": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "active_bytes": 853,
+    "retained_bytes": 853,
+    "final": [
+      {
+        "graph": 6,
+        "blocked": 3
+      },
+      {
+        "graph": 7,
+        "blocked": 4
+      },
+      {
+        "graph": 6,
+        "blocked": 3
+      },
+      {
+        "graph": 7,
+        "blocked": 4
+      },
+      {
+        "graph": 6,
+        "blocked": 3
+      },
+      {
+        "graph": 7,
+        "blocked": 4
+      }
+    ]
+  },
+  "monitor": {
+    "initial": [
+      {
+        "graph": 2,
+        "blocked": 3
+      },
+      {
+        "graph": 3,
+        "blocked": 4
+      },
+      {
+        "graph": 2,
+        "blocked": 3
+      },
+      {
+        "graph": 3,
+        "blocked": 4
+      },
+      {
+        "graph": 2,
+        "blocked": 3
+      },
+      {
+        "graph": 3,
+        "blocked": 4
+      }
+    ],
+    "cold": [
+      {
+        "project_ms": [
+          1345.541,
+          1304.668,
+          1303.946,
+          2307.783,
+          2307.941,
+          2307.883
+        ],
+        "reader_ms": [
+          1345.541,
+          1326.589,
+          1336.204,
+          1304.668,
+          1303.946,
+          2307.783,
+          2307.941,
+          2307.883
+        ],
+        "head_bracket_ms": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "python": [
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ]
+        ],
+        "graph": [
+          2,
+          3,
+          2,
+          3,
+          2,
+          3
+        ],
+        "blocked": [
+          3,
+          4,
+          3,
+          4,
+          3,
+          4
+        ],
+        "intermediate": 0,
+        "resource": {
+          "child_cpu_us": 5811921,
+          "cpu_us": 418114,
+          "fds": 227,
+          "goroutines": 49,
+          "heap_bytes": 3296400,
+          "hints": 1,
+          "queue": {
+            "Bindings": 6,
+            "Running": 0,
+            "Queued": 0,
+            "PeakRunning": 3,
+            "PeakQueued": 3
+          },
+          "requests": 8,
+          "elapsed_ms": 2340.587,
+          "rss_bytes": 26034176
+        },
+        "process_tree_cpu_ms": 6234.181
+      },
+      {
+        "project_ms": [
+          1109.382,
+          1079.342,
+          1077.464,
+          2098.703,
+          2098.493,
+          2098.399
+        ],
+        "reader_ms": [
+          1109.382,
+          1088.594,
+          1099.405,
+          1079.342,
+          1077.464,
+          2098.703,
+          2098.493,
+          2098.399
+        ],
+        "head_bracket_ms": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "python": [
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ]
+        ],
+        "graph": [
+          2,
+          3,
+          2,
+          3,
+          2,
+          3
+        ],
+        "blocked": [
+          3,
+          4,
+          3,
+          4,
+          3,
+          4
+        ],
+        "intermediate": 0,
+        "resource": {
+          "child_cpu_us": 5785843,
+          "cpu_us": 406870,
+          "fds": 227,
+          "goroutines": 49,
+          "heap_bytes": 3319104,
+          "hints": 1,
+          "queue": {
+            "Bindings": 6,
+            "Running": 0,
+            "Queued": 0,
+            "PeakRunning": 3,
+            "PeakQueued": 3
+          },
+          "requests": 8,
+          "elapsed_ms": 2135.125,
+          "rss_bytes": 26083328
+        },
+        "process_tree_cpu_ms": 6196.261
+      },
+      {
+        "project_ms": [
+          1174.257,
+          1129.881,
+          1132.5,
+          2122.593,
+          2122.493,
+          2122.652
+        ],
+        "reader_ms": [
+          1153.447,
+          1164.137,
+          1174.257,
+          1129.881,
+          1132.5,
+          2122.593,
+          2122.493,
+          2122.652
+        ],
+        "head_bracket_ms": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "python": [
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ]
+        ],
+        "graph": [
+          2,
+          3,
+          2,
+          3,
+          2,
+          3
+        ],
+        "blocked": [
+          3,
+          4,
+          3,
+          4,
+          3,
+          4
+        ],
+        "intermediate": 0,
+        "resource": {
+          "child_cpu_us": 5866417,
+          "cpu_us": 400116,
+          "fds": 227,
+          "goroutines": 49,
+          "heap_bytes": 3171352,
+          "hints": 1,
+          "queue": {
+            "Bindings": 6,
+            "Running": 0,
+            "Queued": 0,
+            "PeakRunning": 3,
+            "PeakQueued": 3
+          },
+          "requests": 8,
+          "elapsed_ms": 2154.666,
+          "rss_bytes": 25788416
+        },
+        "process_tree_cpu_ms": 6270.19
+      },
+      {
+        "project_ms": [
+          1122.57,
+          1071.791,
+          1082.463,
+          2056.121,
+          2056.04,
+          2056.667
+        ],
+        "reader_ms": [
+          1083.897,
+          1104.23,
+          1122.57,
+          1071.791,
+          1082.463,
+          2056.121,
+          2056.04,
+          2056.667
+        ],
+        "head_bracket_ms": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "python": [
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ]
+        ],
+        "graph": [
+          2,
+          3,
+          2,
+          3,
+          2,
+          3
+        ],
+        "blocked": [
+          3,
+          4,
+          3,
+          4,
+          3,
+          4
+        ],
+        "intermediate": 0,
+        "resource": {
+          "child_cpu_us": 5733324,
+          "cpu_us": 383829,
+          "fds": 227,
+          "goroutines": 49,
+          "heap_bytes": 3448232,
+          "hints": 1,
+          "queue": {
+            "Bindings": 6,
+            "Running": 0,
+            "Queued": 0,
+            "PeakRunning": 3,
+            "PeakQueued": 3
+          },
+          "requests": 8,
+          "elapsed_ms": 2088.406,
+          "rss_bytes": 26099712
+        },
+        "process_tree_cpu_ms": 31924.506
+      }
+    ],
+    "steady": [
+      {
+        "project_ms": [
+          1295.812,
+          1136.935,
+          1144.736,
+          2188.898,
+          2186.541,
+          2183.174
+        ],
+        "reader_ms": [
+          1260.694,
+          1284.933,
+          1295.812,
+          1136.935,
+          1144.736,
+          2188.898,
+          2186.541,
+          2183.174
+        ],
+        "head_bracket_ms": [
+          2.547,
+          2.551,
+          2.513,
+          2.529,
+          2.518,
+          2.529
+        ],
+        "python": [
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ]
+        ],
+        "graph": [
+          3,
+          4,
+          3,
+          4,
+          3,
+          4
+        ],
+        "blocked": [
+          4,
+          3,
+          4,
+          3,
+          4,
+          3
+        ],
+        "intermediate": 0,
+        "resource": {
+          "child_cpu_us": 11617301,
+          "cpu_us": 787481,
+          "fds": 227,
+          "goroutines": 49,
+          "heap_bytes": 3655352,
+          "hints": 1,
+          "queue": {
+            "Bindings": 6,
+            "Running": 0,
+            "Queued": 0,
+            "PeakRunning": 3,
+            "PeakQueued": 3
+          },
+          "requests": 8,
+          "elapsed_ms": 4429.983,
+          "rss_bytes": 27688960
+        }
+      },
+      {
+        "project_ms": [
+          2283.307,
+          1112.429,
+          1100.331,
+          1145.122,
+          2113.626,
+          2112.495
+        ],
+        "reader_ms": [
+          2283.307,
+          2242.545,
+          2272.44,
+          1112.429,
+          1100.331,
+          1145.122,
+          2113.626,
+          2112.495
+        ],
+        "head_bracket_ms": [
+          2.531,
+          2.552,
+          2.615,
+          2.523,
+          2.582,
+          2.405
+        ],
+        "python": [
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ]
+        ],
+        "graph": [
+          4,
+          5,
+          4,
+          5,
+          4,
+          5
+        ],
+        "blocked": [
+          3,
+          4,
+          3,
+          4,
+          3,
+          4
+        ],
+        "intermediate": 0,
+        "resource": {
+          "child_cpu_us": 17461647,
+          "cpu_us": 1194427,
+          "fds": 227,
+          "goroutines": 49,
+          "heap_bytes": 3414280,
+          "hints": 1,
+          "queue": {
+            "Bindings": 6,
+            "Running": 0,
+            "Queued": 0,
+            "PeakRunning": 3,
+            "PeakQueued": 4
+          },
+          "requests": 8,
+          "elapsed_ms": 6869.061,
+          "rss_bytes": 28246016
+        }
+      },
+      {
+        "project_ms": [
+          1277.531,
+          2092.005,
+          2092.144,
+          2135.088,
+          1072.784,
+          1082.15
+        ],
+        "reader_ms": [
+          1235.154,
+          1277.531,
+          1266.706,
+          2092.005,
+          2092.144,
+          2135.088,
+          1072.784,
+          1082.15
+        ],
+        "head_bracket_ms": [
+          2.515,
+          2.57,
+          2.546,
+          2.576,
+          2.524,
+          2.531
+        ],
+        "python": [
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ]
+        ],
+        "graph": [
+          5,
+          6,
+          5,
+          6,
+          5,
+          6
+        ],
+        "blocked": [
+          4,
+          3,
+          4,
+          3,
+          4,
+          3
+        ],
+        "intermediate": 0,
+        "resource": {
+          "child_cpu_us": 23274421,
+          "cpu_us": 1585998,
+          "fds": 227,
+          "goroutines": 49,
+          "heap_bytes": 4495328,
+          "hints": 1,
+          "queue": {
+            "Bindings": 6,
+            "Running": 0,
+            "Queued": 0,
+            "PeakRunning": 3,
+            "PeakQueued": 4
+          },
+          "requests": 8,
+          "elapsed_ms": 9155.826,
+          "rss_bytes": 28393472
+        }
+      },
+      {
+        "project_ms": [
+          2312.273,
+          2174.232,
+          2171.923,
+          1140.018,
+          1140.713,
+          1148.591
+        ],
+        "reader_ms": [
+          2293.392,
+          2302.493,
+          2312.273,
+          2174.232,
+          2171.923,
+          1140.018,
+          1140.713,
+          1148.591
+        ],
+        "head_bracket_ms": [
+          2.522,
+          2.238,
+          2.537,
+          2.367,
+          2.522,
+          2.522
+        ],
+        "python": [
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            4
+          ]
+        ],
+        "graph": [
+          6,
+          7,
+          6,
+          7,
+          6,
+          7
+        ],
+        "blocked": [
+          3,
+          4,
+          3,
+          4,
+          3,
+          4
+        ],
+        "intermediate": 0,
+        "resource": {
+          "child_cpu_us": 29359328,
+          "cpu_us": 2013551,
+          "fds": 227,
+          "goroutines": 49,
+          "heap_bytes": 3376880,
+          "hints": 1,
+          "queue": {
+            "Bindings": 6,
+            "Running": 0,
+            "Queued": 0,
+            "PeakRunning": 3,
+            "PeakQueued": 4
+          },
+          "requests": 8,
+          "elapsed_ms": 11618.622,
+          "rss_bytes": 28835840
+        }
+      }
+    ],
+    "traffic": {
+      "views": 40,
+      "hints": [
+        4,
+        4,
+        4,
+        4,
+        4,
+        4,
+        4,
+        4
+      ]
+    },
+    "idle": [
+      {
+        "child_cpu_us": 29359328,
+        "cpu_us": 2013781,
+        "fds": 227,
+        "goroutines": 49,
+        "heap_bytes": 3388872,
+        "hints": 1,
+        "queue": {
+          "Bindings": 6,
+          "Running": 0,
+          "Queued": 0,
+          "PeakRunning": 3,
+          "PeakQueued": 4
+        },
+        "requests": 8,
+        "elapsed_ms": 11621.701,
+        "rss_bytes": 28835840
+      },
+      {
+        "child_cpu_us": 29359328,
+        "cpu_us": 2020265,
+        "fds": 227,
+        "goroutines": 49,
+        "heap_bytes": 3400864,
+        "hints": 1,
+        "queue": {
+          "Bindings": 6,
+          "Running": 0,
+          "Queued": 0,
+          "PeakRunning": 3,
+          "PeakQueued": 4
+        },
+        "requests": 8,
+        "elapsed_ms": 12624.86,
+        "rss_bytes": 28835840
+      },
+      {
+        "child_cpu_us": 29359328,
+        "cpu_us": 2023535,
+        "fds": 227,
+        "goroutines": 49,
+        "heap_bytes": 3414136,
+        "hints": 1,
+        "queue": {
+          "Bindings": 6,
+          "Running": 0,
+          "Queued": 0,
+          "PeakRunning": 3,
+          "PeakQueued": 4
+        },
+        "requests": 8,
+        "elapsed_ms": 13633.237,
+        "rss_bytes": 28835840
+      },
+      {
+        "child_cpu_us": 29359328,
+        "cpu_us": 2027035,
+        "fds": 227,
+        "goroutines": 49,
+        "heap_bytes": 3427096,
+        "hints": 1,
+        "queue": {
+          "Bindings": 6,
+          "Running": 0,
+          "Queued": 0,
+          "PeakRunning": 3,
+          "PeakQueued": 4
+        },
+        "requests": 8,
+        "elapsed_ms": 14641.94,
+        "rss_bytes": 28835840
+      },
+      {
+        "child_cpu_us": 29448282,
+        "cpu_us": 2060224,
+        "fds": 227,
+        "goroutines": 49,
+        "heap_bytes": 3801824,
+        "hints": 1,
+        "queue": {
+          "Bindings": 6,
+          "Running": 0,
+          "Queued": 0,
+          "PeakRunning": 3,
+          "PeakQueued": 4
+        },
+        "requests": 8,
+        "elapsed_ms": 15646.85,
+        "rss_bytes": 28852224
+      },
+      {
+        "child_cpu_us": 29448282,
+        "cpu_us": 2063849,
+        "fds": 227,
+        "goroutines": 49,
+        "heap_bytes": 3816472,
+        "hints": 1,
+        "queue": {
+          "Bindings": 6,
+          "Running": 0,
+          "Queued": 0,
+          "PeakRunning": 3,
+          "PeakQueued": 4
+        },
+        "requests": 8,
+        "elapsed_ms": 16651.499,
+        "rss_bytes": 28852224
+      },
+      {
+        "child_cpu_us": 29448282,
+        "cpu_us": 2067325,
+        "fds": 227,
+        "goroutines": 49,
+        "heap_bytes": 3828752,
+        "hints": 1,
+        "queue": {
+          "Bindings": 6,
+          "Running": 0,
+          "Queued": 0,
+          "PeakRunning": 3,
+          "PeakQueued": 4
+        },
+        "requests": 8,
+        "elapsed_ms": 17655.881,
+        "rss_bytes": 28852224
+      },
+      {
+        "child_cpu_us": 29448282,
+        "cpu_us": 2070854,
+        "fds": 227,
+        "goroutines": 49,
+        "heap_bytes": 3840744,
+        "hints": 1,
+        "queue": {
+          "Bindings": 6,
+          "Running": 0,
+          "Queued": 0,
+          "PeakRunning": 3,
+          "PeakQueued": 4
+        },
+        "requests": 8,
+        "elapsed_ms": 18665.03,
+        "rss_bytes": 28852224
+      },
+      {
+        "child_cpu_us": 29448282,
+        "cpu_us": 2076441,
+        "fds": 227,
+        "goroutines": 49,
+        "heap_bytes": 3852736,
+        "hints": 1,
+        "queue": {
+          "Bindings": 6,
+          "Running": 0,
+          "Queued": 0,
+          "PeakRunning": 3,
+          "PeakQueued": 4
+        },
+        "requests": 8,
+        "elapsed_ms": 19673.34,
+        "rss_bytes": 28852224
+      },
+      {
+        "child_cpu_us": 29662529,
+        "cpu_us": 2140910,
+        "fds": 227,
+        "goroutines": 49,
+        "heap_bytes": 4306904,
+        "hints": 1,
+        "queue": {
+          "Bindings": 6,
+          "Running": 0,
+          "Queued": 0,
+          "PeakRunning": 3,
+          "PeakQueued": 4
+        },
+        "requests": 8,
+        "elapsed_ms": 20678.595,
+        "rss_bytes": 28868608
+      },
+      {
+        "child_cpu_us": 29662529,
+        "cpu_us": 2147079,
+        "fds": 227,
+        "goroutines": 49,
+        "heap_bytes": 4321552,
+        "hints": 1,
+        "queue": {
+          "Bindings": 6,
+          "Running": 0,
+          "Queued": 0,
+          "PeakRunning": 3,
+          "PeakQueued": 4
+        },
+        "requests": 8,
+        "elapsed_ms": 21689.82,
+        "rss_bytes": 28868608
+      },
+      {
+        "child_cpu_us": 29662529,
+        "cpu_us": 2152201,
+        "fds": 227,
+        "goroutines": 49,
+        "heap_bytes": 4334808,
+        "hints": 1,
+        "queue": {
+          "Bindings": 6,
+          "Running": 0,
+          "Queued": 0,
+          "PeakRunning": 3,
+          "PeakQueued": 4
+        },
+        "requests": 8,
+        "elapsed_ms": 22700.1,
+        "rss_bytes": 28868608
+      }
+    ],
+    "idle_python": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "active_bytes": 855454,
+    "proof": [
+      {
+        "events": 6,
+        "graph": 6,
+        "scoped": true
+      },
+      {
+        "events": 7,
+        "graph": 7,
+        "scoped": true
+      },
+      {
+        "events": 6,
+        "graph": 6,
+        "scoped": true
+      },
+      {
+        "events": 7,
+        "graph": 7,
+        "scoped": true
+      },
+      {
+        "events": 6,
+        "graph": 6,
+        "scoped": true
+      },
+      {
+        "events": 7,
+        "graph": 7,
+        "scoped": true
+      }
+    ],
+    "retained_bytes": 217113,
+    "final": [
+      {
+        "graph": 6,
+        "blocked": 3
+      },
+      {
+        "graph": 7,
+        "blocked": 4
+      },
+      {
+        "graph": 6,
+        "blocked": 3
+      },
+      {
+        "graph": 7,
+        "blocked": 4
+      },
+      {
+        "graph": 6,
+        "blocked": 3
+      },
+      {
+        "graph": 7,
+        "blocked": 4
+      }
+    ]
+  },
+  "faults": {
+    "initial": {
+      "project_ms": [
+        1167.914,
+        1115.437,
+        1119.263,
+        2106.331,
+        2106.393,
+        2106.243
+      ],
+      "reader_ms": [
+        1167.914,
+        1127.227,
+        1148.532,
+        1115.437,
+        1119.263,
+        2106.331,
+        2106.393,
+        2106.243
+      ],
+      "head_bracket_ms": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "python": [
+        [
+          1,
+          4
+        ],
+        [
+          1,
+          4
+        ],
+        [
+          1,
+          4
+        ],
+        [
+          1,
+          4
+        ],
+        [
+          1,
+          4
+        ],
+        [
+          1,
+          4
+        ]
+      ],
+      "graph": [
+        6,
+        7,
+        6,
+        7,
+        6,
+        7
+      ],
+      "blocked": [
+        3,
+        4,
+        3,
+        4,
+        3,
+        4
+      ],
+      "intermediate": 0,
+      "resource": {
+        "child_cpu_us": 5860754,
+        "cpu_us": 397786,
+        "fds": 227,
+        "goroutines": 49,
+        "heap_bytes": 3769128,
+        "hints": 1,
+        "queue": {
+          "Bindings": 6,
+          "Running": 0,
+          "Queued": 0,
+          "PeakRunning": 3,
+          "PeakQueued": 3
+        },
+        "requests": 8,
+        "elapsed_ms": 2137.81,
+        "rss_bytes": 26476544
+      }
+    },
+    "cache_only": {
+      "roundtrip_ms": [
+        29.599,
+        29.976,
+        29.235,
+        29.336,
+        30.174,
+        29.455,
+        30.213,
+        31.0,
+        31.973,
+        32.267,
+        33.971,
+        34.097,
+        33.628,
+        32.317,
+        32.94,
+        34.259,
+        31.478,
+        32.022,
+        32.402,
+        32.916,
+        35.169,
+        34.566,
+        32.762,
+        32.675
+      ],
+      "python": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ]
+      ]
+    },
+    "replay": {
+      "after": 6,
+      "before": 6,
+      "result": {
+        "Added": 0,
+        "Duplicates": 1,
+        "Invalid": 0,
+        "Conflicts": 0,
+        "Replayed": false
+      }
+    },
+    "limited_writers": 4,
+    "source_writes": 4160,
+    "burst": {
+      "project_ms": [
+        1336.666,
+        2158.984,
+        2170.212,
+        1116.629,
+        1129.743,
+        3684.045
+      ],
+      "reader_ms": [
+        1298.351,
+        1326.499,
+        1336.666,
+        2158.984,
+        2170.212,
+        1116.629,
+        1129.743,
+        3684.045
+      ],
+      "head_bracket_ms": [
+        2.531,
+        2.651,
+        2.553,
+        2.53,
+        2.584,
+        2.567
+      ],
+      "python": [
+        [
+          3,
+          4
+        ],
+        [
+          1,
+          4
+        ],
+        [
+          1,
+          4
+        ],
+        [
+          1,
+          4
+        ],
+        [
+          1,
+          4
+        ],
+        [
+          1,
+          4
+        ]
+      ],
+      "graph": [
+        19,
+        8,
+        7,
+        8,
+        7,
+        8
+      ],
+      "blocked": [
+        4,
+        3,
+        4,
+        3,
+        4,
+        3
+      ],
+      "intermediate": 3,
+      "resource": {
+        "child_cpu_us": 13138931,
+        "cpu_us": 988533,
+        "fds": 228,
+        "goroutines": 52,
+        "heap_bytes": 3174640,
+        "hints": 1,
+        "queue": {
+          "Bindings": 6,
+          "Running": 0,
+          "Queued": 0,
+          "PeakRunning": 3,
+          "PeakQueued": 4
+        },
+        "requests": 8,
+        "elapsed_ms": 6903.543,
+        "rss_bytes": 28344320
+      }
+    },
+    "traffic": {
+      "views": 19,
+      "hints": [
+        2,
+        2,
+        2,
+        1,
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    "proof": [
+      {
+        "events": 19,
+        "graph": 19,
+        "scoped": true
+      },
+      {
+        "events": 8,
+        "graph": 8,
+        "scoped": true
+      },
+      {
+        "events": 7,
+        "graph": 7,
+        "scoped": true
+      },
+      {
+        "events": 8,
+        "graph": 8,
+        "scoped": true
+      },
+      {
+        "events": 7,
+        "graph": 7,
+        "scoped": true
+      },
+      {
+        "events": 8,
+        "graph": 8,
+        "scoped": true
+      }
+    ],
+    "flood_disconnected": true,
+    "bytes_waiting": 4,
+    "restart": {
+      "project_ms": [
+        1131.491,
+        1110.046,
+        1088.755,
+        2084.744,
+        2084.666,
+        2097.079
+      ],
+      "reader_ms": [
+        1111.348,
+        1131.491,
+        1120.934,
+        1110.046,
+        1088.755,
+        2084.744,
+        2084.666,
+        2097.079
+      ],
+      "head_bracket_ms": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "python": [
+        [
+          1,
+          4
+        ],
+        [
+          1,
+          4
+        ],
+        [
+          1,
+          4
+        ],
+        [
+          1,
+          4
+        ],
+        [
+          1,
+          4
+        ],
+        [
+          1,
+          4
+        ]
+      ],
+      "graph": [
+        19,
+        9,
+        7,
+        8,
+        7,
+        8
+      ],
+      "blocked": [
+        4,
+        4,
+        4,
+        3,
+        4,
+        3
+      ],
+      "intermediate": 0,
+      "resource": {
+        "child_cpu_us": 5820143,
+        "cpu_us": 392905,
+        "fds": 35,
+        "goroutines": 49,
+        "heap_bytes": 3384136,
+        "hints": 1,
+        "queue": {
+          "Bindings": 6,
+          "Running": 0,
+          "Queued": 0,
+          "PeakRunning": 3,
+          "PeakQueued": 3
+        },
+        "requests": 8,
+        "elapsed_ms": 2129.418,
+        "rss_bytes": 25968640
+      }
+    },
+    "offline_to_launch_ms": 13.895,
+    "lost_hint": {
+      "project_ms": [
+        3878.152
+      ],
+      "reader_ms": [
+        3878.152
+      ],
+      "head_bracket_ms": [
+        2.515
+      ],
+      "python": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          4
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ]
+      ],
+      "graph": [
+        19,
+        9,
+        8,
+        8,
+        7,
+        8
+      ],
+      "blocked": [
+        4,
+        4,
+        3,
+        3,
+        4,
+        3
+      ],
+      "intermediate": 0,
+      "resource": {
+        "child_cpu_us": 6876628,
+        "cpu_us": 479253,
+        "fds": 35,
+        "goroutines": 49,
+        "heap_bytes": 3686560,
+        "hints": 1,
+        "queue": {
+          "Bindings": 6,
+          "Running": 0,
+          "Queued": 0,
+          "PeakRunning": 3,
+          "PeakQueued": 3
+        },
+        "requests": 8,
+        "elapsed_ms": 6163.006,
+        "rss_bytes": 26312704
+      }
+    },
+    "recovered": [
+      {
+        "events": 19,
+        "graph": 19,
+        "scoped": true
+      },
+      {
+        "events": 9,
+        "graph": 9,
+        "scoped": true
+      },
+      {
+        "events": 8,
+        "graph": 8,
+        "scoped": true
+      },
+      {
+        "events": 8,
+        "graph": 8,
+        "scoped": true
+      },
+      {
+        "events": 7,
+        "graph": 7,
+        "scoped": true
+      },
+      {
+        "events": 8,
+        "graph": 8,
+        "scoped": true
+      }
+    ],
+    "post_restart_traffic": {
+      "views": 9,
+      "hints": [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0
+      ]
+    },
+    "final": [
+      {
+        "graph": 19,
+        "blocked": 4
+      },
+      {
+        "graph": 9,
+        "blocked": 4
+      },
+      {
+        "graph": 8,
+        "blocked": 3
+      },
+      {
+        "graph": 8,
+        "blocked": 3
+      },
+      {
+        "graph": 7,
+        "blocked": 4
+      },
+      {
+        "graph": 8,
+        "blocked": 3
+      }
+    ],
+    "retained_bytes": 249881
+  }
+}
