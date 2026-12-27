@@ -3,7 +3,9 @@ package junit
 
 import (
 	"encoding/xml"
+	"fmt"
 	"io"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -12,10 +14,46 @@ import (
 
 const MaxBytes = 4 << 20
 
+// encoding/xml treats the declaration as a processing instruction and
+// accepts arbitrary text after the target. Check the entire supported form.
+const (
+	space = `[ \t\r\n]`
+	eq    = space + `*=` + space + `*`
+)
+
+var (
+	declaration = regexp.MustCompile(`^version` + eq + `("1\.0"|'1\.0')` +
+		`(` + space + `+encoding` + eq + `(?i:"utf-8"|'utf-8'))?` +
+		`(` + space + `+standalone` + eq + `("(yes|no)"|'(yes|no)'))?` + space + `*$`)
+	errDeclaration = fmt.Errorf("%w: unsupported XML declaration", ci.ErrInvalid)
+	errOutcome     = fmt.Errorf("%w: unsupported or conflicting test outcome", ci.ErrInvalid)
+)
+
 type frame struct {
 	kind, name, class, outcome string
 	start                      int
 	expected                   map[string]int
+}
+
+// Keep failures and errors distinct until declared suite counts are checked.
+// "run" and "completed" describe execution and can accompany a failure.
+func (f *frame) mark(raw string) error {
+	switch raw {
+	case "run", "completed":
+		return nil
+	case "notrun", "disabled", "suppressed":
+		raw = "skipped"
+	case "failed":
+		raw = "failure"
+	case "passed", "skipped", "failure", "error":
+	default:
+		return errOutcome
+	}
+	if f.outcome != "" && f.outcome != raw {
+		return errOutcome
+	}
+	f.outcome = raw
+	return nil
 }
 
 func element(token xml.StartElement, parent string, start int) (frame, error) {
@@ -54,12 +92,12 @@ func element(token xml.StartElement, parent string, start int) (frame, error) {
 			return f, ci.ErrInvalid
 		}
 		f.class = attrs["classname"]
-		switch attrs["status"] {
-		case "", "run", "passed", "completed":
-		case "notrun", "disabled", "skipped":
-			f.outcome = "skipped"
-		default:
-			return f, ci.ErrInvalid
+		for _, key := range []string{"status", "result", "outcome"} {
+			if value, ok := attrs[key]; ok {
+				if err := f.mark(value); err != nil {
+					return f, err
+				}
+			}
 		}
 	case "error", "failure", "skipped":
 		if parent != "testcase" {
@@ -112,8 +150,8 @@ func Read(input io.Reader, s ci.Scope) ([]ci.Observation, error) {
 		case xml.Directive:
 			return nil, ci.ErrInvalid
 		case xml.ProcInst:
-			if tokens > 0 || t.Target != "xml" {
-				return nil, ci.ErrInvalid
+			if tokens > 0 || t.Target != "xml" || !declaration.Match(t.Inst) {
+				return nil, errDeclaration
 			}
 		case xml.StartElement:
 			if n >= 24 {
@@ -128,10 +166,9 @@ func Read(input io.Reader, s ci.Scope) ([]ci.Observation, error) {
 				return nil, e
 			}
 			if f.kind == "failure" || f.kind == "error" || f.kind == "skipped" {
-				if stack[n-1].outcome != "" && stack[n-1].outcome != f.kind {
-					return nil, ci.ErrInvalid
+				if err := stack[n-1].mark(f.kind); err != nil {
+					return nil, err
 				}
-				stack[n-1].outcome = f.kind
 			}
 			stack = append(stack, f)
 		case xml.CharData:

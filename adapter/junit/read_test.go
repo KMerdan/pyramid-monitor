@@ -160,3 +160,75 @@ func TestV1ContractAcrossTwoRegistrations(t *testing.T) {
 		}
 	}
 }
+
+func TestExplicitOutcomes(t *testing.T) {
+	xml := `<testsuite tests="7" failures="2" errors="1" skipped="3">
+		<testcase name="a" result="failed"/>
+		<testcase name="b" result="skipped"/>
+		<testcase name="c" status="run" result="completed"><failure/></testcase>
+		<testcase name="d" status="notrun" result="suppressed"/>
+		<testcase name="e" status="disabled" result="skipped"><skipped/></testcase>
+		<testcase name="f" outcome="error"><error/></testcase>
+		<testcase name="g" status="passed" result="passed"/>
+	</testsuite>`
+	rows, err := junit.Read(strings.NewReader(xml), scope())
+	must(t, err)
+	var outcomes []string
+	for _, row := range rows {
+		outcomes = append(outcomes, row.Data.Outcome)
+	}
+	want := []string{"failed", "skipped", "failed", "skipped", "skipped", "failed", "passed"}
+	if !slices.Equal(outcomes, want) {
+		t.Fatalf("got %v, want %v", outcomes, want)
+	}
+	for _, body := range []string{
+		`status="passed"><failure/></testcase>`,
+		`status="passed" result="failed"/>`,
+		`result="passed"><error/></testcase>`,
+		`result="failed"><skipped/></testcase>`,
+		`result="skipped" outcome="passed"/>`,
+		`result="private-unknown"/>`,
+		`result=""/>`,
+	} {
+		raw := `<testsuite><testcase name="valid"/><testcase name="private" ` + body + `</testsuite>`
+		rows, err := junit.Read(strings.NewReader(raw), scope())
+		if !errors.Is(err, ci.ErrInvalid) || rows != nil || strings.Contains(err.Error(), "private") {
+			t.Fatal("accepted contradictory result or exposed private input")
+		}
+	}
+}
+
+func TestXMLDeclaration(t *testing.T) {
+	const suite = `<testsuite><testcase name="valid"/></testsuite>`
+	for _, prefix := range []string{
+		"",
+		`<?xml version="1.0"?>`,
+		`<?xml version='1.0' encoding='utf-8'?>`,
+		`<?xml version="1.0" standalone="no"?>`,
+		"<?xml version = '1.0'\nencoding = \"UTF-8\" standalone='yes' ?>\n",
+	} {
+		rows, err := junit.Read(strings.NewReader(prefix+suite), scope())
+		must(t, err)
+		if len(rows) != 1 {
+			t.Fatal("lost valid report")
+		}
+	}
+	for _, prefix := range []string{
+		`<?xml?>`,
+		`<?xml private?>`,
+		`<?xml encoding='utf-8'?>`,
+		`<?xml version='1.0' encoding='utf-16'?>`,
+		`<?xml version='1.1'?>`,
+		`<?xml version='1.0' encoding='utf-8' extra='private'?>`,
+		`<?xml version='1.0' version='1.0'?>`,
+		`<?xml version='1.0' standalone='yes' encoding='utf-8'?>`,
+		`<?xml version='1.0' standalone='maybe'?>`,
+		`<?xml version='1.0"?>`,
+		`<?xml version='1.0'?><?xml version='1.0'?>`,
+	} {
+		rows, err := junit.Read(strings.NewReader(prefix+suite), scope())
+		if !errors.Is(err, ci.ErrInvalid) || rows != nil || strings.Contains(err.Error(), "private") {
+			t.Fatal("accepted invalid declaration or exposed private input")
+		}
+	}
+}
