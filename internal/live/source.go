@@ -24,11 +24,12 @@ type Options struct {
 	Receipts                                bool
 }
 type sample struct {
-	native   pyramid.Snapshot
-	counters []codex.Record
-	issues   codex.Report
-	metrics  map[string]service.Metric
-	observed time.Time
+	native        pyramid.Snapshot
+	counters      []codex.Record
+	issues        codex.Report
+	metrics       map[string]service.Metric
+	observed      time.Time
+	historyCursor string
 }
 type source struct {
 	ctx      context.Context
@@ -97,7 +98,12 @@ func start(parent context.Context, regs []*store.Registration, opts Options, cfg
 			return out, err
 		}
 		commit := func(ctx context.Context, v *sample) error {
-			return ingest.Publication(ctx, reg, v.native.Observations, v.counters)
+			if err := ingest.Publication(ctx, reg, v.native.Observations, v.counters); err != nil {
+				return err
+			}
+			state, err := reg.Snapshot(ctx)
+			v.historyCursor = state.Cursor
+			return err
 		}
 		binding, err := sched.AddWithCommit(reg, in, read, commit)
 		if err != nil {

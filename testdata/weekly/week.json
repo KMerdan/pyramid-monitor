@@ -1,0 +1,61 @@
+{
+  "schema": "monitor-weekly-input-v1",
+  "worktree_id": "PRIVATE-WORKTREE",
+  "current": {
+    "worktree_id": "PRIVATE-WORKTREE",
+    "plan_id": "PRIVATE-PLAN",
+    "plan_revision": 2,
+    "graph_version": 11,
+    "context_id": "CTX-0000000000000000000000000000000B",
+    "observed_at": "2026-03-09T04:05:00Z",
+    "freshness": "current",
+    "git_head": "000abc012def1234567123456712345671234567",
+    "primary": 5,
+    "executable": 4,
+    "implemented": 1,
+    "verified": 0,
+    "with_criteria": 3,
+    "blocked": 1,
+    "event_ids": [
+      "PRIVATE-core1",
+      "PRIVATE-core2",
+      "PRIVATE-core3",
+      "PRIVATE-core4",
+      "PRIVATE-core5",
+      "PRIVATE-core6",
+      "PRIVATE-core7",
+      "PRIVATE-core8",
+      "PRIVATE-core9",
+      "PRIVATE-core10",
+      "PRIVATE-core11"
+    ]
+  },
+  "workflow_roles": {
+    "PRIVATE-launch": "check"
+  },
+  "observations": [
+    {"schema":"monitor-observation-v1","worktree_id":"PRIVATE-WORKTREE","source":"pyramid.core","id":"PRIVATE-core1","type":"pyramid.plan.created","time":"2026-03-02T04:59:59.999Z","observed_at":"2026-03-09T04:03:00Z","freshness":"current","provenance":{"adapter":"pyramid","basis":"published"},"data":{"phase":"plan"},"pyramid":{"plan_id":"PRIVATE-PLAN","plan_revision":1,"graph_version":1,"context_id":"CTX-00000000000000000000000000000001"}},
+    {"schema":"monitor-observation-v1","worktree_id":"PRIVATE-WORKTREE","source":"pyramid.core","id":"PRIVATE-core2","type":"pyramid.task.implemented","time":"2026-03-02T05:00:00Z","observed_at":"2026-03-09T04:03:00Z","freshness":"current","provenance":{"adapter":"pyramid","basis":"published"},"data":{"phase":"execute","subject":"PRIVATE-A","outcome":"implemented"},"pyramid":{"plan_id":"PRIVATE-PLAN","plan_revision":1,"graph_version":2,"context_id":"CTX-00000000000000000000000000000002"}},
+    {"schema":"monitor-observation-v1","worktree_id":"PRIVATE-WORKTREE","source":"pyramid.core","id":"PRIVATE-core3","type":"pyramid.audit.pending","time":"2026-03-03T00:00:00Z","observed_at":"2026-03-09T04:03:00Z","freshness":"current","provenance":{"adapter":"pyramid","basis":"published"},"data":{"phase":"audit","subject":"PRIVATE-G","outcome":"pending"},"pyramid":{"plan_id":"PRIVATE-PLAN","plan_revision":1,"graph_version":3,"context_id":"CTX-00000000000000000000000000000003"}},
+    {"schema":"monitor-observation-v1","worktree_id":"PRIVATE-WORKTREE","source":"pyramid.core","id":"PRIVATE-core4","type":"pyramid.audit.fail","time":"2026-03-04T01:00:00Z","observed_at":"2026-03-09T04:03:00Z","freshness":"current","provenance":{"adapter":"pyramid","basis":"published"},"data":{"phase":"audit","subject":"PRIVATE-G","outcome":"failed"},"pyramid":{"plan_id":"PRIVATE-PLAN","plan_revision":1,"graph_version":4,"context_id":"CTX-00000000000000000000000000000004"}},
+    {"schema":"monitor-observation-v1","worktree_id":"PRIVATE-WORKTREE","source":"pyramid.core","id":"PRIVATE-core5","type":"pyramid.task.reopened","time":"2026-03-04T02:00:00Z","observed_at":"2026-03-09T04:03:00Z","freshness":"current","provenance":{"adapter":"pyramid","basis":"published"},"data":{"phase":"execute","subject":"PRIVATE-A"},"pyramid":{"plan_id":"PRIVATE-PLAN","plan_revision":1,"graph_version":5,"context_id":"CTX-00000000000000000000000000000005"}},
+    {"schema":"monitor-observation-v1","worktree_id":"PRIVATE-WORKTREE","source":"pyramid.core","id":"PRIVATE-core6","type":"pyramid.task.implemented","time":"2026-03-05T02:00:00Z","observed_at":"2026-03-09T04:03:00Z","freshness":"current","provenance":{"adapter":"pyramid","basis":"published"},"data":{"phase":"execute","subject":"PRIVATE-A","outcome":"implemented"},"pyramid":{"plan_id":"PRIVATE-PLAN","plan_revision":1,"graph_version":6,"context_id":"CTX-00000000000000000000000000000006"}},
+    {"schema":"monitor-observation-v1","worktree_id":"PRIVATE-WORKTREE","source":"pyramid.core","id":"PRIVATE-core7","type":"pyramid.audit.pass","time":"2026-03-05T03:00:00Z","observed_at":"2026-03-09T04:03:00Z","freshness":"current","provenance":{"adapter":"pyramid","basis":"published"},"data":{"phase":"audit","subject":"PRIVATE-G","outcome":"passed"},"pyramid":{"plan_id":"PRIVATE-PLAN","plan_revision":1,"graph_version":7,"context_id":"CTX-00000000000000000000000000000007"}},
+    {"schema":"monitor-observation-v1","worktree_id":"PRIVATE-WORKTREE","source":"pyramid.core","id":"PRIVATE-core8","type":"pyramid.plan.replanned","time":"2026-03-06T03:00:00Z","observed_at":"2026-03-09T04:03:00Z","freshness":"current","provenance":{"adapter":"pyramid","basis":"published"},"data":{"phase":"plan"},"pyramid":{"plan_id":"PRIVATE-PLAN","plan_revision":2,"graph_version":8,"context_id":"CTX-00000000000000000000000000000008"}},
+    {"schema":"monitor-observation-v1","worktree_id":"PRIVATE-WORKTREE","source":"pyramid.core","id":"PRIVATE-core9","type":"pyramid.task.blocked","time":"2026-03-07T03:00:00Z","observed_at":"2026-03-09T04:03:00Z","freshness":"current","provenance":{"adapter":"pyramid","basis":"published"},"data":{"phase":"execute","subject":"PRIVATE-B"},"pyramid":{"plan_id":"PRIVATE-PLAN","plan_revision":2,"graph_version":9,"context_id":"CTX-00000000000000000000000000000009"}},
+    {"schema":"monitor-observation-v1","worktree_id":"PRIVATE-WORKTREE","source":"pyramid.core","id":"PRIVATE-core10","type":"pyramid.plan.restored","time":"2026-03-09T03:59:59.999Z","observed_at":"2026-03-09T04:03:00Z","freshness":"current","provenance":{"adapter":"pyramid","basis":"published"},"data":{"phase":"plan"},"pyramid":{"plan_id":"PRIVATE-PLAN","plan_revision":2,"graph_version":10,"context_id":"CTX-0000000000000000000000000000000A"}},
+    {"schema":"monitor-observation-v1","worktree_id":"PRIVATE-WORKTREE","source":"pyramid.core","id":"PRIVATE-core11","type":"pyramid.task.clear","time":"2026-03-09T04:00:00Z","observed_at":"2026-03-09T04:03:00Z","freshness":"current","provenance":{"adapter":"pyramid","basis":"published"},"data":{"phase":"execute","subject":"PRIVATE-B"},"pyramid":{"plan_id":"PRIVATE-PLAN","plan_revision":2,"graph_version":11,"context_id":"CTX-0000000000000000000000000000000B"}},
+    {"schema":"monitor-observation-v1","worktree_id":"PRIVATE-WORKTREE","source":"pyramid.core","id":"PRIVATE-old","type":"pyramid.task.implemented","time":"2026-03-08T02:00:00Z","observed_at":"2026-03-09T04:03:00Z","freshness":"current","provenance":{"adapter":"pyramid","basis":"published"},"data":{"phase":"execute","subject":"PRIVATE-A","outcome":"implemented"},"pyramid":{"plan_id":"PRIVATE-OLD","plan_revision":1,"graph_version":3,"context_id":"CTX-00000000000000000000000000000003"}},
+    {"schema":"monitor-observation-v1","worktree_id":"PRIVATE-WORKTREE","source":"pyramid.core","id":"PRIVATE-core2","type":"pyramid.task.implemented","time":"2026-03-02T05:00:00Z","observed_at":"2026-03-09T04:04:00Z","freshness":"current","provenance":{"adapter":"pyramid","basis":"published"},"data":{"phase":"execute","subject":"PRIVATE-A","outcome":"implemented"},"pyramid":{"plan_id":"PRIVATE-PLAN","plan_revision":1,"graph_version":2,"context_id":"CTX-00000000000000000000000000000002"}},
+    {"schema":"monitor-observation-v1","worktree_id":"PRIVATE-WORKTREE","source":"ci.junit","id":"PRIVATE-case0","type":"ci.test.finished","time":"2026-03-04T12:01:00Z","observed_at":"2026-03-09T04:03:00Z","freshness":"current","provenance":{"adapter":"junit","basis":"published","attempt_id":"PRIVATE-TRY1"},"data":{"subject":"PRIVATE-X","outcome":"failed"}},
+    {"schema":"monitor-observation-v1","worktree_id":"PRIVATE-WORKTREE","source":"ci.junit","id":"PRIVATE-case1","type":"ci.test.finished","time":"2026-03-04T12:01:00Z","observed_at":"2026-03-09T04:03:00Z","freshness":"current","provenance":{"adapter":"junit","basis":"published","attempt_id":"PRIVATE-TRY1"},"data":{"subject":"PRIVATE-Y","outcome":"skipped"}},
+    {"schema":"monitor-observation-v1","worktree_id":"PRIVATE-WORKTREE","source":"ci.junit","id":"PRIVATE-case2","type":"ci.test.finished","time":"2026-03-04T12:02:00Z","observed_at":"2026-03-09T04:03:00Z","freshness":"current","provenance":{"adapter":"junit","basis":"published","attempt_id":"PRIVATE-TRY2"},"data":{"subject":"PRIVATE-X","outcome":"passed"}},
+    {"schema":"monitor-observation-v1","worktree_id":"PRIVATE-WORKTREE","source":"ci.junit","id":"PRIVATE-case3","type":"ci.test.finished","time":"2026-03-04T12:02:00Z","observed_at":"2026-03-09T04:03:00Z","freshness":"current","provenance":{"adapter":"junit","basis":"published","attempt_id":"PRIVATE-TRY2"},"data":{"subject":"PRIVATE-Y","outcome":"passed"}},
+    {"schema":"monitor-observation-v1","worktree_id":"PRIVATE-WORKTREE","source":"pyramid.usage","id":"PRIVATE-launch","type":"pyramid.launch","time":"2026-03-04T11:00:00Z","observed_at":"2026-03-09T04:03:00Z","freshness":"current","provenance":{"adapter":"pyramid","basis":"published","attempt_id":"PRIVATE-ATTEMPT","evidence_id":"PRIVATE-TURN"},"data":{"subject":"PRIVATE-A","phase":"test"},"pyramid":{"plan_id":"PRIVATE-PLAN","plan_revision":1,"graph_version":5,"context_id":"CTX-00000000000000000000000000000005"}},
+    {"schema":"monitor-observation-v1","worktree_id":"PRIVATE-WORKTREE","source":"pyramid.usage","id":"PRIVATE-est","type":"pyramid.estimate","time":"2026-03-04T11:01:00Z","observed_at":"2026-03-09T04:03:00Z","freshness":"current","provenance":{"adapter":"pyramid","basis":"estimated","attempt_id":"PRIVATE-ATTEMPT"},"data":{"subject":"PRIVATE-A","phase":"test","input_tokens":100,"output_tokens":20},"pyramid":{"plan_id":"PRIVATE-PLAN","plan_revision":1,"graph_version":5,"context_id":"CTX-00000000000000000000000000000005"}},
+    {"schema":"monitor-observation-v1","worktree_id":"PRIVATE-WORKTREE","source":"codex","id":"PRIVATE-meter0","type":"codex.request","time":"2026-03-04T11:02:00Z","observed_at":"2026-03-09T04:03:00Z","freshness":"current","provenance":{"adapter":"codex","basis":"measured","attempt_id":"PRIVATE-TURN","evidence_id":"PRIVATE-SESSION"},"data":{"input_tokens":80,"output_tokens":20}},
+    {"schema":"monitor-observation-v1","worktree_id":"PRIVATE-WORKTREE","source":"codex","id":"PRIVATE-meter1","type":"codex.request","time":"2026-03-04T11:03:00Z","observed_at":"2026-03-09T04:03:00Z","freshness":"current","provenance":{"adapter":"codex","basis":"measured","attempt_id":"PRIVATE-TURN","evidence_id":"PRIVATE-SESSION"},"data":{"input_tokens":30,"output_tokens":10}},
+    {"schema":"monitor-observation-v1","worktree_id":"PRIVATE-WORKTREE","source":"codex","id":"PRIVATE-meter2","type":"codex.turn","time":"2026-03-04T11:04:00Z","observed_at":"2026-03-09T04:03:00Z","freshness":"current","provenance":{"adapter":"codex","basis":"measured","attempt_id":"PRIVATE-TURN","evidence_id":"PRIVATE-SESSION"},"data":{"input_tokens":110,"output_tokens":30}},
+    {"schema":"monitor-observation-v1","worktree_id":"PRIVATE-WORKTREE","source":"codex","id":"PRIVATE-meter1","type":"codex.request","time":"2026-03-04T11:03:00Z","observed_at":"2026-03-09T04:04:00Z","freshness":"current","provenance":{"adapter":"codex","basis":"measured","attempt_id":"PRIVATE-TURN","evidence_id":"PRIVATE-SESSION"},"data":{"input_tokens":30,"output_tokens":10}}
+  ]
+}

@@ -21,12 +21,16 @@ import (
 
 const usage = `usage: monitor analyze -input FILE|- -as-of UTC_TIMESTAMP -zone IANA_ZONE -start YYYY-MM-DD -end YYYY-MM-DD
        monitor snapshot -worktree ID
-       monitor watch -worktree ID`
+       monitor watch -worktree ID
+       ` + reportUsage
 
 func run(args []string, stdin io.Reader, stdout io.Writer) error {
 	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
 		_, err := fmt.Fprintln(stdout, usage)
 		return err
+	}
+	if len(args) != 0 && args[0] == "report" {
+		return report(args[1:], stdin, stdout)
 	}
 	if len(args) != 0 && (args[0] == "snapshot" || args[0] == "watch") {
 		if len(args) != 3 || args[1] != "-worktree" {

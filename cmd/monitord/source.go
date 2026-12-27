@@ -2,13 +2,13 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"flag"
 	"time"
 
 	collector "github.com/KMerdan/pyramid-monitor/internal/live"
 	"github.com/KMerdan/pyramid-monitor/internal/service"
 	"github.com/KMerdan/pyramid-monitor/internal/store"
+	"github.com/KMerdan/pyramid-monitor/internal/weekly"
 )
 
 // Keep adapter setup out of the transport. Without a live collector only
@@ -55,43 +55,9 @@ func (historySource) Subscribe(ctx context.Context, r *store.Registration, after
 }
 
 func (historySource) Report(ctx context.Context, r *store.Registration, asOf time.Time, w service.Window) (service.Snapshot, error) {
-	start, end, ok := w.Bounds()
-	if !ok {
-		return service.Snapshot{}, store.ErrBatch
-	}
-	before, err := r.Snapshot(ctx)
+	p, err := weekly.Read(ctx, r, "")
 	if err != nil {
 		return service.Snapshot{}, err
 	}
-	var count uint64
-	var seq int64
-	for {
-		page, err := r.History(ctx, seq, store.MaxRows)
-		if err != nil {
-			return service.Snapshot{}, err
-		}
-		for _, rec := range page {
-			var event struct {
-				Time time.Time `json:"time"`
-			}
-			if err := json.Unmarshal(rec.Body, &event); err != nil {
-				return service.Snapshot{}, err
-			}
-			if !event.Time.Before(start) && event.Time.Before(end) && !event.Time.After(asOf) {
-				count++
-			}
-			seq = rec.Sequence
-		}
-		if len(page) < store.MaxRows {
-			break
-		}
-	}
-	after, err := r.Snapshot(ctx)
-	if err != nil {
-		return service.Snapshot{}, err
-	}
-	if after.Cursor != before.Cursor {
-		return service.Snapshot{}, store.ErrCursor
-	}
-	return events(before.Cursor, asOf, count), nil
+	return p.Analyze(ctx, asOf, w)
 }

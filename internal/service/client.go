@@ -47,7 +47,7 @@ type client struct {
 	dirty      bool
 }
 
-func consume(ctx context.Context, home, id string, watch bool, cursor *string, out io.Writer) error {
+func withClient(ctx context.Context, home, id string, required []string, use func(*client) error) error {
 	dir := filepath.Join(home, directory)
 	if _, err := privateDir(dir); err != nil {
 		return unavailable
@@ -74,8 +74,7 @@ func consume(ctx context.Context, home, id string, watch bool, cursor *string, o
 	}
 	var caps []string
 	if !hello.has("kind", "major", "minor", "capabilities") || string(hello["major"]) != "1" || string(hello["minor"]) != "0" ||
-		json.Unmarshal(hello["capabilities"], &caps) != nil || len(caps) > 64 || !slices.Contains(caps, "snapshot") ||
-		watch && !slices.Contains(caps, "subscribe") {
+		json.Unmarshal(hello["capabilities"], &caps) != nil || len(caps) > 64 {
 		return unsupportedVersion
 	}
 	for i, name := range caps {
@@ -83,6 +82,25 @@ func consume(ctx context.Context, home, id string, watch bool, cursor *string, o
 			return invalidRequest
 		}
 	}
+	for _, name := range required {
+		if !slices.Contains(caps, name) {
+			return unsupportedVersion
+		}
+	}
+	return use(&c)
+}
+
+func consume(ctx context.Context, home, id string, watch bool, cursor *string, out io.Writer) error {
+	required := []string{"snapshot"}
+	if watch {
+		required = append(required, "subscribe")
+	}
+	return withClient(ctx, home, id, required, func(c *client) error {
+		return c.stream(watch, cursor, out)
+	})
+}
+
+func (c *client) stream(watch bool, cursor *string, out io.Writer) error {
 	if *cursor != "" {
 		if err := c.subscribe(*cursor); err != nil && err != expired {
 			return err
@@ -90,7 +108,7 @@ func consume(ctx context.Context, home, id string, watch bool, cursor *string, o
 	}
 	for {
 		c.dirty = false
-		body, err := c.call("snapshot", "snapshot", map[string]any{"worktree_id": id})
+		body, err := c.call("snapshot", "snapshot", map[string]any{"worktree_id": c.scope})
 		if err != nil {
 			return err
 		}

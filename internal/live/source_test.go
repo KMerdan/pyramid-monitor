@@ -108,12 +108,30 @@ func TestSharedCollectorPublicationAndRevocation(t *testing.T) {
 	request(t, dir, "retry", 30, 10)
 	second := update()
 	check(second, 140, "current")
+	reporter := src.(service.Reporter)
+	window := service.Window{Start: "2019-12-30", End: "2020-01-06", TimeZone: "UTC"}
+	report, err := reporter.Report(ctx, a, second.AsOf, window)
+	must(t, err)
+	if report.Cursor != second.Cursor || report.Metrics["usage.measured_tokens"].Value == nil || *report.Metrics["usage.measured_tokens"].Value != 140 ||
+		report.Metrics["events"].Value == nil || *report.Metrics["events"].Value != 2 || report.Metrics["current.implemented"].Value != nil {
+		t.Fatal("weekly report omitted or duplicated private counter data")
+	}
+	empty, err := reporter.Report(ctx, b, second.AsOf, window)
+	must(t, err)
+	if empty.Metrics["usage.measured_tokens"].Value != nil || *empty.Metrics["window.empty"].Value != 1 {
+		t.Fatal("another project appeared in weekly report")
+	}
 	if _, _, err := src.Subscribe(ctx, a, initial.Cursor); !errors.Is(err, store.ErrCursor) {
 		t.Fatal("accepted expired cursor")
 	}
 	must(t, os.Chmod(dir, 0755))
 	stale := update()
 	check(stale, 140, "stale")
+	report, err = reporter.Report(ctx, a, stale.AsOf, window)
+	must(t, err)
+	if report.Freshness != "stale" || report.Cursor != stale.Cursor || *report.Metrics["window.incomplete"].Value != 1 {
+		t.Fatal("stale report marked current")
+	}
 	if stale.AsOf != second.AsOf || stale.Cursor == second.Cursor {
 		t.Fatal("stale data relabeled")
 	}
@@ -135,6 +153,9 @@ func TestSharedCollectorPublicationAndRevocation(t *testing.T) {
 	}
 	if _, err := src.Snapshot(ctx, a); !errors.Is(err, store.ErrScope) {
 		t.Fatal("revoked registration still readable")
+	}
+	if _, err := reporter.Report(ctx, a, second.AsOf, window); !errors.Is(err, store.ErrScope) {
+		t.Fatal("served report after revocation")
 	}
 	if read(b).Metrics["measured_tokens"].Value != nil {
 		t.Fatal("unrelated grant changed")

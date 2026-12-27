@@ -10,7 +10,8 @@ import (
 	q "github.com/KMerdan/pyramid-monitor/engine/quality"
 )
 
-func Analyze(p pyramid.Snapshot, observed time.Time) (q.Report, error) {
+// Current projects the independent native status without inferring it from events.
+func Current(p pyramid.Snapshot, observed time.Time) q.Current {
 	c := q.Current{
 		Scope: q.Scope{Worktree: p.WorktreeID, Plan: p.Context.PlanID, Context: p.Context.ContextID, BranchKey: p.Revision.BranchKey, Commit: p.Revision.Commit, Revision: p.Context.PlanRevision, Version: p.Context.GraphVersion},
 		At:    observed.UTC(), Blocked: uint64(len(p.Current.Blocked)),
@@ -19,6 +20,11 @@ func Analyze(p pyramid.Snapshot, observed time.Time) (q.Report, error) {
 		c.Progress = &q.Progress{Implemented: q.Fraction{Part: g.Implemented, Total: g.Executable}, Verified: q.Fraction{Part: g.Verified, Total: g.Primary}}
 		c.Criteria = &q.Fraction{Part: g.WithCriteria, Total: g.Executable}
 	}
+	return c
+}
+
+func Analyze(p pyramid.Snapshot, observed time.Time) (q.Report, error) {
+	c := Current(p, observed)
 	var events []q.Event
 	if p.Observations != nil {
 		events = make([]q.Event, 0, len(p.Observations))
