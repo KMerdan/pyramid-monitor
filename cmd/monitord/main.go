@@ -1,18 +1,23 @@
-// Command monitord exposes the service startup self-check. Long-running
-// registration, scheduling and transport belong to the service milestones.
+// Command monitord checks the engine or manages the per-user service.
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/KMerdan/pyramid-monitor/engine"
 )
 
-const usage = "usage: monitord check"
+const usage = `usage: monitord check
+       monitord register -root ABSOLUTE_ROOT [-metadata NAME] [-plain]
+       monitord serve -grant ID=ABSOLUTE_ROOT [-grant ID=ABSOLUTE_ROOT ...] [-revoke-on-hup]
+       monitord revoke -worktree ID`
 
 func check() error {
 	clock := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -34,8 +39,19 @@ func run(args []string, stdout io.Writer) error {
 		_, err := fmt.Fprintln(stdout, usage)
 		return err
 	}
-	if len(args) != 1 || args[0] != "check" {
-		return errors.New("service mode is unavailable in this build\n" + usage)
+	if len(args) == 0 {
+		return errors.New(usage)
+	}
+	if args[0] == "serve" {
+		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer cancel()
+		return live(ctx, args, stdout)
+	}
+	if args[0] != "check" {
+		return live(context.Background(), args, stdout)
+	}
+	if len(args) != 1 {
+		return errors.New(usage)
 	}
 	if err := check(); err != nil {
 		return err

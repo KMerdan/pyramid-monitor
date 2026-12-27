@@ -18,8 +18,8 @@ func TestStartupCheck(t *testing.T) {
 	}
 }
 
-func TestServiceModeUnavailable(t *testing.T) {
-	for _, args := range [][]string{nil, {"serve"}, {"check", "extra"}} {
+func TestNoImplicitGrant(t *testing.T) {
+	for _, args := range [][]string{nil, {"serve"}, {"serve", "-root", "/arbitrary"}, {"serve", "-grant", "id=relative"}, {"register", "-root", "relative"}, {"check", "extra"}} {
 		var out bytes.Buffer
 		if err := run(args, &out); err == nil || out.Len() != 0 {
 			t.Fatalf("%q: got %q, %v", args, out.String(), err)
