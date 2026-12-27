@@ -88,6 +88,9 @@ func (s Snapshot) valid() bool {
 	if s.Freshness != "current" && s.Freshness != "stale" && s.Freshness != "unknown" {
 		return false
 	}
+	if s.Insights != nil && (s.Freshness != "current" || !s.Insights.Valid()) {
+		return false
+	}
 	for name, m := range s.Metrics {
 		if !key.MatchString(name) || !m.valid() {
 			return false

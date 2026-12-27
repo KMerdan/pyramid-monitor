@@ -152,9 +152,14 @@
     "insights": {
       "type": "object",
       "additionalProperties": false,
+      "if": {"required": ["action"], "properties": {"action": {"const": "resume"}}},
+      "then": {
+        "required": ["sourceCheck", "handoff", "task", "savedTask"],
+        "properties": {"sourceCheck": {"const": "current"}, "handoff": {"minimum": 1}}
+      },
       "properties": {
         "lifecycle": {"enum": ["active", "paused", "archived", "completed"]},
-        "action": {"enum": ["batch", "serial", "working", "resolve", "resume", "review", "close", "waiting", "complete", "archived"]},
+        "action": {"enum": ["batch", "serial", "working", "resolve", "paused", "resume", "review", "close", "waiting", "complete", "archived"]},
         "blocker": {"enum": ["conflict", "prerequisite", "capacity", "blocked", "unknown"]},
         "review": {"enum": ["ready", "waiting", "unknown"]},
         "sourceCheck": {"enum": ["unknown", "current", "stale"]},
@@ -215,7 +220,7 @@
               "retries": {"$ref": "#/$defs/count"},
               "attempts": {"$ref": "#/$defs/count"},
               "successes": {"$ref": "#/$defs/count"},
-              "samples": {"$ref": "#/$defs/count"},
+              "samples": {"$ref": "#/$defs/count", "minimum": 1},
               "omitted": {"$ref": "#/$defs/count"},
               "partial": {
                 "type": "boolean"
@@ -228,6 +233,9 @@
               "dimension",
               "label"
             ],
+            "dependentRequired": {"successes": ["samples"], "samples": ["successes"]},
+            "if": {"anyOf": [{"required": ["attempts"]}, {"required": ["successes"]}, {"required": ["omitted"]}]},
+            "then": {"properties": {"dimension": {"const": "role"}, "label": {"not": {"const": "unclassified"}}}},
             "oneOf": [
               {
                 "properties": {
@@ -303,7 +311,11 @@
           "required": ["worktree_id", "cursor", "as_of", "freshness", "metrics"],
           "if": {"properties": {"kind": {"const": "report"}}},
           "then": {"required": ["window"], "not": {"required": ["insights"]}},
-          "else": {"not": {"required": ["window"]}}
+          "else": {
+            "not": {"required": ["window"]},
+            "if": {"required": ["insights"]},
+            "then": {"properties": {"freshness": {"const": "current"}}}
+          }
         }
       ]
     },

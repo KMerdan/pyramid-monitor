@@ -128,22 +128,37 @@ Version 1.0 peers and reports retain the original shape. During stale
 delivery discard recommendations and current proof. All detail belongs
 to the same scope and cursor as the metrics.
 
-- `plan` and task references are numbered display labels or local aliases.
+- `plan` and task references are display labels or local aliases. The native
+  reader preserves only `PLAN`, `TASK`, `RESEARCH` and `GATE` followed by a
+  dash and one to ten digits. Other references receive a scoped alias.
   `branch` and `commit` are twelve-hex references at observation time.
   They cannot link an old verdict to current source. A client can match
   its already known local branch to the prefix of SHA-256 of the Git HEAD
   symbolic reference. No branch names travel over the socket.
 - `action` describes the observed frontier. A saved handoff, its optional
   categorized next step and any authorized role or deadline are historical.
-  Missing source checks, gate outcomes and verification are unknown.
-  `audit` is the latest recorded outcome. `joint` requires explicit evidence.
+  Use `paused` when a task is paused without a current source comparison.
+  A `resume` action requires a saved handoff for that same task and a
+  `current` source comparison. Core 5.3.0 reports this check as unknown.
+  A conflict names a task related to the selected task.
+- `audit` is the latest observed audit in publication order, including when
+  there are gaps. A positive `missing_versions` metric counts gaps in the
+  observed plan history. Only independent evidence can establish the current
+  `gate`, verification or `joint` status.
 - `events` carries up to five recent scoped changes. `series` provides
   separate phase, role and per-snapshot session views. Never add series
   to another dimension, estimates or retained-document counts. Omitted
   amounts are unavailable. Zero is explicit. Session numbers are positions
   within this snapshot only. `hiddenSessions` counts sessions beyond 16.
   `unclassified` includes unresolved work. Only a role with explicit outcome
-  evidence can carry a success numerator and sample denominator.
+  evidence can carry a success numerator and sample denominator. Send both
+  together only when the denominator is positive. `omitted` counts observed
+  attempts excluded from that denominator. `partial` survives the merge of
+  incomplete outcome history with token measurements.
+- `unassigned_tokens.shared_turn` and `unassigned_tokens.foreign_plan`
+  break down measured local tokens whose turn has multiple owners or
+  a link to another plan. They are optional subsets of `unassigned_tokens`.
+  Other reasons can leave the breakdown incomplete.
 - `implemented` uses `executable` as its denominator, `verified` uses `primary`.
   `declared` is criteria presence. `recorded_passes` over `gates` is history.
   A future authoritative coverage adapter can supply `covered_lines`,

@@ -19,7 +19,7 @@ import (
 
 // Publish conventional numbered plan and task references only. Never
 // forward arbitrary labels, prompts, actor names, checkpoints or Git paths.
-var numbered = regexp.MustCompile("^[A-Z][A-Z0-9]{0,15}-[0-9]{1,10}$")
+var numbered = regexp.MustCompile("^(PLAN|TASK|RESEARCH|GATE)-[0-9]{1,10}$")
 
 func alias(scope, id string) string {
 	if id == "" || numbered.MatchString(id) {
@@ -61,6 +61,7 @@ func describe(d *insights.Details, m map[string]service.Metric, p pyramid.Snapsh
 		}
 	}
 	m["recorded_passes"] = known(passed)
+	var task string
 	if c.Focus != nil {
 		d.Review = "waiting"
 		if c.Focus.Ready {
@@ -74,30 +75,34 @@ func describe(d *insights.Details, m map[string]service.Metric, p pyramid.Snapsh
 	case p.Lifecycle == "archived":
 		d.Action = "archived"
 	case len(c.Blocked) > 0:
-		d.Action, d.Blocker, d.Task = "resolve", "blocked", ref(c.Blocked[0])
+		d.Action, d.Blocker, task = "resolve", "blocked", c.Blocked[0]
 	case c.Focus != nil && c.Focus.Ready:
-		d.Action, d.Task = "review", d.Affected
+		d.Action, task = "review", c.Focus.Target
 	case len(c.Working) > 0:
-		d.Action, d.Task = "working", ref(c.Working[0])
+		d.Action, task = "working", c.Working[0]
 	case len(c.Parallel) > 0 && len(c.Parallel[0]) > 0:
-		d.Action, d.Task = "batch", ref(c.Parallel[0][0])
+		d.Action, task = "batch", c.Parallel[0][0]
 		m["batch_size"] = known(uint64(len(c.Parallel[0])))
 	case len(c.Serial) > 0:
-		d.Action, d.Task = "serial", ref(c.Serial[0])
+		d.Action, task = "serial", c.Serial[0]
 	case len(c.Paused) > 0:
-		d.Action, d.Task = "resume", ref(c.Paused[0])
+		d.Action, task = "paused", c.Paused[0]
 	case c.ClosureReady:
 		d.Action = "close"
 	default:
 		d.Action = "waiting"
 	}
-	if len(c.Conflicts) > 0 && len(c.Conflicts[0]) >= 2 {
-		pair := c.Conflicts[0]
-		if d.Blocker == "" {
-			d.Blocker = "conflict"
-			d.Related = ref(pair[0])
-			if d.Task == d.Related {
-				d.Related = ref(pair[1])
+	d.Task = ref(task)
+	// A conflict elsewhere in the frontier says nothing about this task.
+	// Compare native identifiers before assigning any display references.
+	if task != "" && d.Blocker == "" {
+		for _, pair := range c.Conflicts {
+			if len(pair) != 2 || pair[0] == pair[1] || pair[0] == "" || pair[1] == "" {
+				continue
+			}
+			if i := slices.Index(pair, task); i >= 0 {
+				d.Blocker, d.Related = "conflict", ref(pair[1-i])
+				break
 			}
 		}
 	}
@@ -108,16 +113,25 @@ func describe(d *insights.Details, m map[string]service.Metric, p pyramid.Snapsh
 		if v.SavedHandoff {
 			d.Handoff++
 		}
-		if (v.SavedHandoff || v.SavedCheckpoint) && (d.SavedTask == "" || d.Task == ref(v.Node)) {
+		if (v.SavedHandoff || v.SavedCheckpoint) && (d.SavedTask == "" || task == v.Node) {
 			d.SavedTask, d.SourceCheck = ref(v.Node), "unknown"
+			if v.SourceComparison == "current" || v.SourceComparison == "stale" {
+				d.SourceCheck = v.SourceComparison
+			}
+			if d.Action == "paused" && task == v.Node && v.SavedHandoff && d.SourceCheck == "current" {
+				d.Action = "resume"
+			}
 		}
 	}
 	d.Gate = "unavailable"
 	if q.CoverageGate == "passed" || q.CoverageGate == "failed" {
 		d.Gate = q.CoverageGate
 	}
-	// 5.3 exposes formal audits, not an authoritative joint gate or a
-	// source comparison for a handoff. Keep these capabilities separate.
+	// A gap can hide a newer audit. Preserve the latest observed audit as
+	// history and leave the independent current gate untouched.
+	if q.MissingVersions > 0 {
+		m["missing_versions"] = known(uint64(q.MissingVersions))
+	}
 	for i := len(p.Observations) - 1; i >= 0; i-- {
 		e := p.Observations[i]
 		kind := strings.TrimPrefix(e.Type, "pyramid.")
@@ -139,11 +153,24 @@ func describe(d *insights.Details, m map[string]service.Metric, p pyramid.Snapsh
 		}
 	}
 	for _, name := range []string{"planner", "executor", "tester", "advisor", "auditor"} {
-		rate := q.Metrics["success_bp."+name]
-		if q.Metrics["attempts."+name].Value != nil {
-			omitted := uint64(rate.Omitted)
-			d.Series = append(d.Series, insights.Series{Dimension: "role", Label: name, Attempts: q.Metrics["attempts."+name].Value, Successes: rate.Numerator, Samples: rate.Denominator, Omitted: &omitted})
+		attempts := q.Metrics["attempts."+name]
+		if attempts.Value == nil || (attempts.State != "known" && attempts.State != "partial") {
+			continue
 		}
+		rate := q.Metrics["success_bp."+name]
+		s := insights.Series{Dimension: "role", Label: name, Attempts: attempts.Value,
+			Partial: q.MissingVersions > 0 || attempts.State == "partial" || rate.State == "partial"}
+		// The engine retains 0/0 components for undecided attempts. Only
+		// publish components for an observed, nonempty population.
+		if rate.State != "" {
+			omitted := uint64(rate.Omitted)
+			s.Omitted = &omitted
+		}
+		if (rate.State == "known" || rate.State == "partial") && rate.Numerator != nil &&
+			rate.Denominator != nil && *rate.Denominator > 0 && *rate.Numerator <= *rate.Denominator {
+			s.Successes, s.Samples = rate.Numerator, rate.Denominator
+		}
+		d.Series = append(d.Series, s)
 	}
 }
 
@@ -164,7 +191,7 @@ func describeUsage(d *insights.Details, r usage.Report, partial bool) {
 		}
 		s := &d.Series[i]
 		s.Measured, s.Estimated, s.Document = amount(b.Measured), amount(b.Estimated), amount(b.DocumentTokens)
-		s.Partial = partial || b.Coverage == "partial"
+		s.Partial = s.Partial || partial || b.Coverage == "partial" || b.Missing["document"] > 0
 		s.EstimatePartial = b.Missing["estimate"] > 0
 		if b.Requests > 0 {
 			s.Requests = amount(&b.Requests)

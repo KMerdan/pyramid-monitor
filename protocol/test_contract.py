@@ -170,14 +170,28 @@ class Contracts(unittest.TestCase):
         snapshot = json.loads((EXAMPLES / "orca.jsonl").read_text().splitlines()[3])
         detail = {"plan": "PLAN-001", "action": "batch", "revision": 7, "gate": "unavailable",
                   "series": [{"dimension": "session", "label": "1", "measured": 100}]}
-        snapshot["result"]["insights"] = detail
-        RPC.validate(snapshot)
+        handoff = {"action": "resume", "sourceCheck": "current", "task": "TASK-1", "savedTask": "TASK-1", "handoff": 1}
+        role = {"dimension": "role", "label": "check"}
+        for valid in (detail, handoff, {**handoff, "action": "paused", "sourceCheck": "unknown"},
+                      {"series": [{**role, "attempts": 2, "successes": 0, "samples": 1, "omitted": 1}]}):
+            snapshot["result"]["insights"] = valid
+            RPC.validate(snapshot)
+        for freshness in ("stale", "unknown"):
+            snapshot["result"]["freshness"] = freshness
+            with self.assertRaises(ValidationError):
+                RPC.validate(snapshot)
+        snapshot["result"]["freshness"] = "current"
         for invalid in ({"plan": "/private/path"}, {"owner": "somebody"},
                         {"gate": "pending"}, {"actor": "hidden"}, {"sourceCheck": "approved"},
+                        {**handoff, "sourceCheck": "stale"}, {**handoff, "handoff": 0}, {"action": "resume"},
+                        {"series": [{**role, "successes": 0, "samples": 0}]},
+                        {"series": [{**role, "samples": 1}]}, {"series": [{**role, "successes": 0}]},
+                        {"series": [{**role, "label": "unclassified", "successes": 0, "samples": 1}]},
+                        {"series": [{"dimension": "phase", "label": "audit", "successes": 0, "samples": 1}]},
                         {"series": [{"dimension": "session", "label": "actual-identifier"}]},
                         {"series": [{"dimension": "phase", "label": "audit", "measured": -1}]}):
             snapshot["result"]["insights"] = invalid
-            with self.assertRaises(ValidationError):
+            with self.subTest(invalid=invalid), self.assertRaises(ValidationError):
                 RPC.validate(snapshot)
 
     def test_observations(self):

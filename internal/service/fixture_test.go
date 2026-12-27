@@ -275,3 +275,14 @@ func TestNegotiatedSnapshotDetails(t *testing.T) {
 		c.Close()
 	}
 }
+
+func TestInvalidDetailsNeverReachSocket(t *testing.T) {
+	f := newFixture(t)
+	f.src.details = &insights.Details{Owner: "private actor name"}
+	f.start(t, f.a)
+	c := f.dial(t)
+	defer c.Close()
+	rpc(t, c, "hello", map[string]any{"major": 1, "minor": 1})
+	reply := rpc(t, c, "snapshot", map[string]any{"worktree_id": f.a.ID()})
+	wantFault(t, reply, internalError)
+}
