@@ -12,13 +12,16 @@ import (
 	"time"
 
 	"github.com/KMerdan/pyramid-monitor/engine"
+	"github.com/KMerdan/pyramid-monitor/internal/version"
 )
 
 const usage = `usage: monitord check
        monitord register -root ABSOLUTE_ROOT [-metadata NAME] [-plain]
        monitord serve -grant ID=ABSOLUTE_ROOT [-grant ID=ABSOLUTE_ROOT ...] [-revoke-on-hup]
                       [-runtime DIR -python FILE -checkpoints DIR [-receipts]] [-codex-home DIR]
-       monitord revoke -worktree ID`
+       monitord preflight -grant ID=ABSOLUTE_ROOT [-grant ID=ABSOLUTE_ROOT ...]
+       monitord revoke -worktree ID
+       monitord delete -worktree ID`
 
 func check() error {
 	clock := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -36,6 +39,10 @@ func check() error {
 }
 
 func run(args []string, stdout io.Writer) error {
+	if len(args) == 1 && args[0] == "--version" {
+		_, err := fmt.Fprintln(stdout, version.String("monitord"))
+		return err
+	}
 	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
 		_, err := fmt.Fprintln(stdout, usage)
 		return err

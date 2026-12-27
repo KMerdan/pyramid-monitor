@@ -17,6 +17,7 @@ import (
 	"github.com/KMerdan/pyramid-monitor/engine"
 	"github.com/KMerdan/pyramid-monitor/internal/offline"
 	"github.com/KMerdan/pyramid-monitor/internal/service"
+	"github.com/KMerdan/pyramid-monitor/internal/version"
 )
 
 const usage = `usage: monitor analyze -input FILE|- -as-of UTC_TIMESTAMP -zone IANA_ZONE -start YYYY-MM-DD -end YYYY-MM-DD
@@ -25,6 +26,10 @@ const usage = `usage: monitor analyze -input FILE|- -as-of UTC_TIMESTAMP -zone I
        ` + reportUsage
 
 func run(args []string, stdin io.Reader, stdout io.Writer) error {
+	if len(args) == 1 && args[0] == "--version" {
+		_, err := fmt.Fprintln(stdout, version.String("monitor"))
+		return err
+	}
 	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
 		_, err := fmt.Fprintln(stdout, usage)
 		return err
