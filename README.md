@@ -115,3 +115,7 @@ and checks that rejected input leaves the fixture directory unchanged.
 
 Use synthetic fixtures and independent expected values. Keep source data,
 project directories, credentials and conversation content out of commits.
+
+## License
+
+Pyramid Monitor is licensed under the [Apache License, Version 2.0](LICENSE).

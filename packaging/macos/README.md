@@ -191,3 +191,7 @@ On a separate disposable macOS user, verify actual login startup, duplicate
 start, crash relaunch, logout/login, stop across login and uninstall with
 Orca closed. Check that unrelated jobs are unchanged and a second login
 cannot access the first user's socket.
+
+## License
+
+See `LICENSE` in the extracted archive for the Apache License, Version 2.0.
