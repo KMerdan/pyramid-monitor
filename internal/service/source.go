@@ -52,12 +52,18 @@ func (w Window) Bounds() (time.Time, time.Time, bool) {
 		start.Format(time.DateOnly) == w.Start && end.Format(time.DateOnly) == w.End
 }
 
+// RecoveryRequired says that Pyramid Task left a change unfinished and only
+// its owner can complete it. It explains a stale view and never appears on a
+// current one. Clients may show it but must not offer to repair anything.
+const RecoveryRequired = "core.recovery_required"
+
 type Snapshot struct {
-	Insights  *insights.Details `json:"insights,omitempty"`
-	Cursor    string            `json:"cursor"`
-	AsOf      time.Time         `json:"as_of"`
-	Freshness string            `json:"freshness"`
-	Metrics   map[string]Metric `json:"metrics"`
+	Insights   *insights.Details `json:"insights,omitempty"`
+	Cursor     string            `json:"cursor"`
+	AsOf       time.Time         `json:"as_of"`
+	Freshness  string            `json:"freshness"`
+	Metrics    map[string]Metric `json:"metrics"`
+	Extensions map[string]bool   `json:"extensions,omitempty"`
 }
 
 type Metric struct {
@@ -90,6 +96,14 @@ func (s Snapshot) valid() bool {
 	}
 	if s.Insights != nil && (s.Freshness != "current" || !s.Insights.Valid()) {
 		return false
+	}
+	if len(s.Extensions) > 16 || s.Extensions[RecoveryRequired] && s.Freshness != "stale" {
+		return false
+	}
+	for name := range s.Extensions {
+		if !key.MatchString(name) {
+			return false
+		}
 	}
 	for name, m := range s.Metrics {
 		if !key.MatchString(name) || !m.valid() {

@@ -27,6 +27,7 @@ type Server struct {
 	admin     sync.Mutex
 	mu        sync.Mutex // never held while reading a source or writing to a client
 	grants    map[string]*grant
+	every     time.Duration // between checks of idle grants
 	ctx       context.Context
 	fail      context.CancelCauseFunc
 	pinned    os.FileInfo
@@ -37,7 +38,7 @@ type Server struct {
 // New constructs a single-use server with no allowed worktrees. Registration
 // is an administrative Go operation. A socket peer cannot enroll a root.
 func New(home string, registry *store.Store, source Source) *Server {
-	return &Server{dir: filepath.Join(home, directory), registry: registry, source: source, grants: make(map[string]*grant)}
+	return &Server{dir: filepath.Join(home, directory), registry: registry, source: source, grants: make(map[string]*grant), every: 10 * time.Second}
 }
 
 // Register admits only a live handle from the locked store. Neither an
@@ -114,6 +115,10 @@ func (s *Server) Revoke(ctx context.Context, id string) error {
 
 func (s *Server) retire(g *grant) {
 	delete(s.grants, g.reg.ID())
+	g.disconnect()
+}
+
+func (g *grant) disconnect() {
 	for conn := range g.clients {
 		conn.Close()
 	}
@@ -123,14 +128,23 @@ func (s *Server) retire(g *grant) {
 // by the service. Idle subscriptions also lose access on checkout replacement.
 func (s *Server) watch(g *grant) {
 	s.workers.Go(func() {
-		tick := time.NewTicker(10 * time.Second)
+		tick := time.NewTicker(s.every)
 		defer tick.Stop()
 		for {
 			select {
 			case <-s.ctx.Done():
 				return
 			case <-tick.C:
-				if g.reg.Check(s.ctx) == nil {
+				err := g.reg.Check(s.ctx)
+				if err == nil {
+					continue
+				}
+				if !errors.Is(err, store.ErrScope) && !errors.Is(err, store.ErrState) {
+					// Not verifiable now. Keep the route, since every request
+					// checks again, but leave no idle subscription behind.
+					s.mu.Lock()
+					g.disconnect()
+					s.mu.Unlock()
 					continue
 				}
 			case <-g.reg.Done():
@@ -158,7 +172,7 @@ func (s *Server) authorize(ctx context.Context, conn *net.UnixConn, id string, p
 	if g == nil || prior != nil && prior != g {
 		return nil, store.ErrScope
 	}
-	if err := g.reg.Check(ctx); err != nil {
+	if err := g.reg.Readable(ctx); err != nil {
 		return nil, err
 	}
 	s.mu.Lock()

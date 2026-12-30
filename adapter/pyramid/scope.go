@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -18,14 +19,21 @@ import (
 type binding struct {
 	root, marker, admin, common, meta fileID
 	head, plan, created               string
-	interpreter                       stamp
-	scripts                           [32]byte
+	build
+}
+
+// repository holds the paths behind the Git identities above.
+type repository struct {
+	record, shared string // of this worktree and of all of them
+	branch         string // the current one's own file, which may be packed
 }
 
 type publication struct {
 	binding
+	repository
 	commit                string
 	headVersion           stamp
+	settings              [4]stamp // of the files that tell Git where to look
 	context               Context
 	event                 string
 	metadata, checkpoints [32]byte
@@ -44,10 +52,16 @@ func (r *Reader) inspect(ctx context.Context) (publication, error) {
 	}
 	dir := filepath.Join(r.config.Root, ".pyramid")
 	info, err := os.Lstat(dir)
-	if err != nil || !info.IsDir() {
+	if err != nil {
+		return p, refusal(err)
+	}
+	if !info.IsDir() {
 		return p, ErrScope
 	}
 	p.meta = identity(info)
+	if err := interrupted(ctx, dir); err != nil {
+		return p, err
+	}
 	p.metadata, err = inventory(ctx, dir)
 	if err != nil {
 		return p, err
@@ -100,10 +114,14 @@ func (r *Reader) installation(ctx context.Context, p *publication) error {
 	script := filepath.Join(cfg.Runtime, "scripts", "pyramid.py")
 	main, err := os.Lstat(script)
 	if err != nil || !regular(main) || !canonical(file) || readJSON(file, maxSmall, &manifest) != nil ||
-		manifest.Name != "pyramid-task" || manifest.Version != "5.3.0" || !canonical(script) {
+		manifest.Name != "pyramid-task" || !slices.Contains(releases, manifest.Version) || !canonical(script) {
 		return ErrRuntime
 	}
+	p.release = manifest.Version
 	p.scripts, err = inventory(ctx, filepath.Dir(script))
+	if errors.Is(err, ErrAccess) {
+		return ErrRuntime // that is not the project
+	}
 	return err
 }
 
@@ -115,8 +133,11 @@ func (r *Reader) checkpoints(ctx context.Context, plan, created string) ([32]byt
 	for parent := base; ; parent = filepath.Dir(parent) {
 		info, err := os.Lstat(parent)
 		if err == nil {
-			if !info.IsDir() || !canonical(parent) {
+			if !info.IsDir() {
 				return zero, ErrScope
+			}
+			if err := located(parent); err != nil {
+				return zero, err
 			}
 			if parent != base {
 				return zero, nil
@@ -124,7 +145,7 @@ func (r *Reader) checkpoints(ctx context.Context, plan, created string) ([32]byt
 			break
 		}
 		if !os.IsNotExist(err) || filepath.Dir(parent) == parent {
-			return zero, ErrScope
+			return zero, refusal(err)
 		}
 	}
 	path, err := r.workspace(plan, created)
@@ -153,37 +174,38 @@ var commitID = regexp.MustCompile("^[a-f0-9]{40}([a-f0-9]{24})?$")
 func (r *Reader) git(ctx context.Context, p *publication) error {
 	root := r.config.Root
 	marker := filepath.Join(root, ".git")
+	if err := located(root); err != nil {
+		return err
+	}
 	top, err := os.Lstat(root)
-	if err != nil || !top.IsDir() || !canonical(root) {
-		return ErrScope
+	if err != nil {
+		return refusal(err)
 	}
 	dot, err := os.Lstat(marker)
-	if err != nil || (!dot.IsDir() && !regular(dot)) {
+	if err != nil {
+		return refusal(err)
+	}
+	if !top.IsDir() || !dot.IsDir() && !regular(dot) {
 		return ErrScope
 	}
 	p.root, p.marker = identity(top), identity(dot)
-	output, err := r.invoke(ctx, root, "/usr/bin/git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
+	output, err := r.invoke(ctx, queryTimeout, root, "/usr/bin/git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
 		"rev-parse", "--path-format=absolute", "--show-toplevel", "--absolute-git-dir", "--git-common-dir", "--revs-only", "HEAD")
-	if errors.Is(err, ErrInvalid) {
-		return ErrScope
-	}
-	if err != nil {
-		return err
+	if err := ctx.Err(); err != nil {
+		return err // the caller's time is over, not just that of Git
 	}
 	lines := strings.Split(strings.TrimSuffix(string(output), "\n"), "\n")
-	// Unborn branches have no object to print.
-	if (len(lines) != 3 && len(lines) != 4) || lines[0] != root {
-		return ErrScope
-	}
-	if len(lines) == 4 {
-		if !commitID.MatchString(lines[3]) {
-			return ErrScope
-		}
-		p.commit = lines[3]
+	// Git has the same words for a repository that is damaged, gone or out of
+	// reach, and none if it hangs. The caller has approved this checkout, so
+	// take it as out of reach.
+	if err != nil || len(lines) != 3 && len(lines) != 4 || lines[0] != root {
+		return ErrAccess
 	}
 	admin, common := lines[1], lines[2]
-	if !canonical(admin) || !canonical(common) {
-		return ErrScope
+	for _, dir := range []string{admin, common} {
+		if err := located(dir); err != nil {
+			return err
+		}
 	}
 	if dot.IsDir() {
 		if admin != marker || common != marker {
@@ -194,26 +216,62 @@ func (r *Reader) git(ctx context.Context, p *publication) error {
 			return ErrScope
 		}
 		back, _, err := readFile(filepath.Join(admin, "gitdir"), maxSmall)
-		if err != nil || strings.TrimSuffix(string(back), "\n") != marker {
+		if err != nil {
+			return err
+		}
+		if strings.TrimSuffix(string(back), "\n") != marker {
 			return ErrScope
 		}
 	}
-	adminInfo, err := os.Lstat(admin)
-	if err != nil || !adminInfo.IsDir() {
-		return ErrScope
+	for id, dir := range map[*fileID]string{&p.admin: admin, &p.common: common} {
+		info, err := os.Lstat(dir)
+		if err != nil {
+			return refusal(err)
+		}
+		if !info.IsDir() {
+			return ErrScope
+		}
+		*id = identity(info)
 	}
-	commonInfo, err := os.Lstat(common)
-	if err != nil || !commonInfo.IsDir() {
-		return ErrScope
+	for i, file := range []string{filepath.Join(admin, "gitdir"), filepath.Join(admin, "commondir"), filepath.Join(admin, "config.worktree"), filepath.Join(common, "config")} {
+		info, err := os.Lstat(file)
+		if err == nil {
+			p.settings[i] = version(info)
+		} else if !os.IsNotExist(err) {
+			return refusal(err)
+		}
 	}
-	p.admin, p.common = identity(adminInfo), identity(commonInfo)
 	head, stamp, err := readFile(filepath.Join(admin, "HEAD"), maxSmall)
 	if err != nil {
 		return err
 	}
+	p.record, p.shared = admin, common
 	p.head, p.headVersion = strings.TrimSuffix(string(head), "\n"), stamp
-	if !strings.HasPrefix(p.head, "ref: refs/heads/") && (p.commit == "" || p.head != p.commit) {
+	if ref, ok := strings.CutPrefix(p.head, "ref: refs/heads/"); ok && filepath.IsLocal(ref) {
+		p.branch = filepath.Join(common, "refs/heads", ref)
+	}
+	if len(lines) == 4 {
+		p.commit = lines[3]
+	}
+	if p.commit != "" {
+		if !commitID.MatchString(p.commit) || p.branch == "" && p.head != p.commit {
+			return ErrScope
+		}
+		return nil
+	}
+	if p.branch == "" {
 		return ErrScope
+	}
+	// A new branch has no file yet. Git also leaves the commit out if it could
+	// not look the branch up, even if that works again by now.
+	for _, file := range []string{p.branch, filepath.Join(common, "packed-refs")} {
+		f, _, err := open(file, false)
+		if err == nil {
+			f.Close()
+		}
+		if err == nil && file == p.branch || errors.Is(err, ErrAccess) {
+			return ErrAccess
+		}
 	}
 	return nil
 }

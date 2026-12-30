@@ -30,6 +30,32 @@ type Snapshot struct {
 	RecordedGates    []Gate
 	Continuations    []Continuation
 	Observations     []Observation
+	// Atomic says that a single reply described the current state. Otherwise
+	// it was put together from several queries on one publication.
+	Atomic bool
+	// Omitted counts rows that the runtime left out of a list, by list name.
+	// A nil count is unknown. A list without an entry is complete.
+	Omitted map[string]*uint64
+	// Nil if the runtime does not report it. That is never an opt-out, a
+	// pass or a zero.
+	Coverage *Coverage
+	Proofs   *Proofs
+	Activity *Activity
+	// refused is the build that has no atomic reply for this plan revision.
+	refused build
+}
+
+// Total adds the rows that are missing from a list to those that are there.
+// It is not known if the runtime could not count them.
+func (s Snapshot) Total(list string, rows int) (uint64, bool) {
+	more, short := s.Omitted[list]
+	if !short {
+		return uint64(rows), true
+	}
+	if more == nil {
+		return uint64(rows), false
+	}
+	return uint64(rows) + *more, true
 }
 
 type Readiness struct {
@@ -41,7 +67,6 @@ type Readiness struct {
 	Ready, Working, Paused, Blocked []string
 	ClosureReady                    bool
 	Focus                           *AuditReadiness
-	CoverageGate                    string
 	Parallel                        [][]string
 	Serial                          []string
 	Conflicts                       [][]string
@@ -131,14 +156,24 @@ type status struct {
 	Suggested                       *struct {
 		IDs []string `json:"task_ids"`
 	} `json:"suggested_batch"`
-	Omitted map[string]int
+	Coverage *lineCoverage `json:"line_coverage"`
+	Omitted  map[string]*uint64
 }
 
-type activeRow struct {
-	Node, Execution string
-	Checkpoint      string `json:"checkpoint_id"`
-	Handoff         string `json:"handoff_id"`
+// short reports whether any of these lists misses rows.
+func (s status) short(names ...string) bool {
+	return slices.ContainsFunc(names, func(name string) bool { _, ok := s.Omitted[name]; return ok })
 }
+
+// One query names the saved handoff, the other only says that there is one.
+type activeRow struct {
+	Node, Execution, Health string
+	Checkpoint              string `json:"checkpoint_id"`
+	Handoff                 string `json:"handoff_id"`
+	Saved                   *bool  `json:"has_handoff"`
+}
+
+func (r activeRow) handoff() bool { return r.Handoff != "" || r.Saved != nil && *r.Saved }
 
 type queryFunc func(any, ...string) error
 
@@ -164,30 +199,22 @@ func project(c Context, query queryFunc) (Snapshot, error) {
 	if !s.matches(c) {
 		return Snapshot{}, ErrChanged
 	}
-	if s.Schema != "pyramid-status-v1" || s.ClosureReady == nil || len(s.Omitted) != 0 ||
-		(s.Lifecycle != "active" && s.Lifecycle != "archived" && s.Lifecycle != "completed") ||
-		(s.VerificationMode != "legacy-unbound" && s.VerificationMode != "candidate-bound") ||
-		s.Gates == nil || !validIDs(s.Ready) || !validIDs(s.Working) || !validIDs(s.Paused) || !validIDs(s.Blocked) {
+	if s.Schema != "pyramid-status-v1" || len(s.Omitted) != 0 {
 		return Snapshot{}, ErrInvalid
 	}
-	for _, g := range s.Gates {
-		if !key.MatchString(g.ID) || (g.Verification != "unverified" && g.Verification != "pending" && g.Verification != "passed" && g.Verification != "failed") {
-			return Snapshot{}, ErrInvalid
+	view, err := s.view(c)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	current := &view.Current
+	if s.Coverage != nil && s.Coverage.Schema == "pyramid-coverage-status-v1" {
+		if view.Coverage, err = s.Coverage.value(); err != nil {
+			return Snapshot{}, err
 		}
 	}
-	view := Snapshot{Context: c, Lifecycle: s.Lifecycle, VerificationMode: s.VerificationMode, RecordedGates: s.Gates, Progress: s.Progress.validated(s.Gates)}
-	current := &view.Current
-	*current = Readiness{Ready: s.Ready, Working: s.Working, Paused: s.Paused, Blocked: s.Blocked, ClosureReady: *s.ClosureReady, CoverageGate: "unconfirmed"}
-	if s.Outcome != "" && !key.MatchString(s.Outcome) {
-		return Snapshot{}, ErrInvalid
-	}
-	current.Outcome = s.Outcome
 	if s.Holds != nil {
 		current.Holds = make([]string, 0, len(s.Holds))
-		blocked := make(map[string]bool, len(s.Blocked))
-		for _, id := range s.Blocked {
-			blocked[id] = true
-		}
+		blocked := set(s.Blocked)
 		for _, row := range s.Holds {
 			if !key.MatchString(row.Node) {
 				return Snapshot{}, ErrInvalid
@@ -209,7 +236,7 @@ func project(c Context, query queryFunc) (Snapshot, error) {
 		current.Focus = &AuditReadiness{f.Target, *f.Ready}
 	}
 	if s.Lifecycle != "active" {
-		if len(s.Ready)+len(s.Working)+len(s.Paused)+len(s.Blocked) != 0 || s.Suggested != nil || s.Focus != nil {
+		if s.Suggested != nil || s.Focus != nil {
 			return Snapshot{}, ErrInvalid
 		}
 		return view, nil
@@ -238,6 +265,28 @@ func project(c Context, query queryFunc) (Snapshot, error) {
 	return view, nil
 }
 
+// view checks what both kinds of replies have in common.
+func (s status) view(c Context) (Snapshot, error) {
+	if s.ClosureReady == nil ||
+		(s.Lifecycle != "active" && s.Lifecycle != "archived" && s.Lifecycle != "completed") ||
+		(s.VerificationMode != "legacy-unbound" && s.VerificationMode != "candidate-bound") ||
+		s.Gates == nil || !validIDs(s.Ready) || !validIDs(s.Working) || !validIDs(s.Paused) || !validIDs(s.Blocked) ||
+		s.Outcome != "" && !key.MatchString(s.Outcome) {
+		return Snapshot{}, ErrInvalid
+	}
+	for _, g := range s.Gates {
+		if !key.MatchString(g.ID) || (g.Verification != "unverified" && g.Verification != "pending" && g.Verification != "passed" && g.Verification != "failed") {
+			return Snapshot{}, ErrInvalid
+		}
+	}
+	if s.Lifecycle != "active" && len(s.Ready)+len(s.Working)+len(s.Paused)+len(s.Blocked) != 0 {
+		return Snapshot{}, ErrInvalid
+	}
+	return Snapshot{Context: c, Lifecycle: s.Lifecycle, VerificationMode: s.VerificationMode, RecordedGates: s.Gates,
+		Progress: s.Progress.validated(s.Gates, s.Omitted),
+		Current:  Readiness{Outcome: s.Outcome, Ready: s.Ready, Working: s.Working, Paused: s.Paused, Blocked: s.Blocked, ClosureReady: *s.ClosureReady}}, nil
+}
+
 func (s status) merge(rows []activeRow) ([]Continuation, error) {
 	var result []Continuation
 	// Status reports availability. A blocked task can still have working
@@ -258,19 +307,20 @@ func (s status) merge(rows []activeRow) ([]Continuation, error) {
 			(r.Handoff != "" && !handoffID.MatchString(r.Handoff)) {
 			return nil, ErrInvalid
 		}
-		if (r.Execution != "working" && r.Execution != "paused") || (r.Execution == "paused") != (r.Handoff != "") {
+		if (r.Execution != "working" && r.Execution != "paused") || (r.Execution == "paused") != r.handoff() {
 			return nil, ErrInvalid
 		}
-		if availability[r.Node] != "blocked" {
-			if availability[r.Node] != r.Execution {
-				return nil, ErrChanged
-			}
+		switch at := availability[r.Node]; {
+		case at == r.Execution:
 			required--
+		case at == "blocked", at == "" && s.short(r.Execution, "blocked"):
+		default:
+			return nil, ErrChanged
 		}
 		delete(availability, r.Node)
-		result = append(result, Continuation{r.Node, r.Execution, r.Checkpoint != "", r.Handoff != "", "unknown"})
+		result = append(result, Continuation{r.Node, r.Execution, r.Checkpoint != "", r.handoff(), "unknown"})
 	}
-	if required != 0 {
+	if required != 0 && !s.short("continuation") {
 		return nil, ErrChanged
 	}
 	return result, nil
@@ -329,47 +379,82 @@ func frontier(c Context, s status, current *Readiness, query queryFunc) error {
 	if !data.consistent(c) || data.PlanID == nil || data.GraphVersion == nil {
 		return ErrChanged
 	}
-	ready := make(map[string]bool, len(s.Ready))
-	for _, id := range s.Ready {
-		ready[id] = true
-	}
+	groups := make([][]string, 0, len(data.Groups))
 	for _, g := range data.Groups {
-		if !validIDs(g.IDs) || len(g.IDs) < 2 || len(g.IDs) > 3 || len(g.IDs) != len(g.Tasks) {
+		if len(g.IDs) != len(g.Tasks) {
 			return ErrInvalid
 		}
 		for i, t := range g.Tasks {
-			if g.IDs[i] != t.Task || !ready[t.Task] {
+			if g.IDs[i] != t.Task {
 				return ErrChanged
 			}
-			ready[t.Task] = false
 		}
-		current.Parallel = append(current.Parallel, g.IDs)
+		groups = append(groups, g.IDs)
 	}
-	if (s.Suggested == nil) != (len(data.Groups) == 0) || s.Suggested != nil && !slices.Equal(s.Suggested.IDs, data.Groups[0].IDs) {
+	if (s.Suggested == nil) != (len(groups) == 0) || s.Suggested != nil && !slices.Equal(s.Suggested.IDs, groups[0]) {
 		return ErrChanged
 	}
+	serial := make([]string, 0, len(data.Serial))
 	for _, t := range data.Serial {
-		if !ready[t.Task] {
-			return ErrChanged
-		}
-		ready[t.Task] = false
-		current.Serial = append(current.Serial, t.Task)
+		serial = append(serial, t.Task)
 	}
-	for _, unused := range ready {
-		if unused {
-			return ErrChanged
-		}
+	if err := s.schedule(current, groups, serial); err != nil {
+		return err
 	}
+	ready := set(s.Ready)
 	for _, row := range data.Conflicts {
 		if !validIDs(row.Tasks) || len(row.Tasks) != 2 {
 			return ErrInvalid
 		}
-		for _, task := range row.Tasks {
-			if _, exists := ready[task]; !exists {
+		if !ready[row.Tasks[0]] || !ready[row.Tasks[1]] {
+			return ErrChanged
+		}
+		current.Conflicts = append(current.Conflicts, row.Tasks)
+	}
+	return nil
+}
+
+func set(ids []string) map[string]bool {
+	all := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		all[id] = true
+	}
+	return all
+}
+
+// schedule places every ready task exactly once, in one complete group or in
+// the serial list. Rows can only be missing where the runtime said so.
+func (s status) schedule(current *Readiness, groups [][]string, serial []string) error {
+	open := set(s.Ready)
+	place := func(id string) bool {
+		waiting, listed := open[id]
+		open[id] = false
+		return waiting || !listed && s.short("ready")
+	}
+	for _, ids := range groups {
+		if !validIDs(ids) || len(ids) < 2 || len(ids) > 3 {
+			return ErrInvalid
+		}
+		for _, id := range ids {
+			if !place(id) {
 				return ErrChanged
 			}
 		}
-		current.Conflicts = append(current.Conflicts, row.Tasks)
+		current.Parallel = append(current.Parallel, ids)
+	}
+	for _, id := range serial {
+		if !key.MatchString(id) {
+			return ErrInvalid
+		}
+		if !place(id) {
+			return ErrChanged
+		}
+		current.Serial = append(current.Serial, id)
+	}
+	for _, waiting := range open {
+		if waiting && !s.short("groups", "serial") {
+			return ErrChanged
+		}
 	}
 	return nil
 }

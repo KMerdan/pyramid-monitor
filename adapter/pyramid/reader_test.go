@@ -26,7 +26,7 @@ func TestDeterministicReplay(t *testing.T) {
 	if before != recordedState(t, log.cfg) || !reflect.DeepEqual(first, second) {
 		t.Fatal("replay changed input or result")
 	}
-	if first.Current.CoverageGate != "unconfirmed" || first.Current.ClosureReady || *first.Current.Focus != (AuditReadiness{"GATE-1", false}) ||
+	if first.Atomic || first.Coverage != nil || first.Proofs != nil || first.Activity != nil || len(first.Omitted) != 0 || first.Current.ClosureReady || *first.Current.Focus != (AuditReadiness{"GATE-1", false}) ||
 		!slices.Equal(first.RecordedGates, []Gate{{"GATE-1", "passed"}}) || !slices.Equal(first.Current.Parallel[0], []string{"A", "B"}) ||
 		!slices.Equal(first.Continuations, []Continuation{{"TASK-1", "paused", true, true, "unknown"}}) {
 		t.Fatal("current readiness or historical record mismatch")
@@ -49,6 +49,40 @@ func TestDeterministicReplay(t *testing.T) {
 	write(t, filepath.Join(log.cfg.Root, "tracked"), "after\n")
 	if changed := log.poll(r, 5); !reflect.DeepEqual(first, changed) {
 		t.Fatal("source edit must not confirm a saved handoff")
+	}
+}
+
+// A model change is one more graph version. Leaving it out would look like a
+// lost publication and break intervals that continue across it.
+func TestReselectedModels(t *testing.T) {
+	cfg := disposable(t)
+	log := synthetic54(t, cfg)
+	path := filepath.Join(cfg.Root, ".pyramid/events/ev2.json")
+	const before = `{"model_policy_sha256":"` + policyDigest + `","host":"codex","roles":{"check":"review"}}`
+	content, err := os.ReadFile(path)
+	must(t, err)
+	changed := strings.NewReplacer("audit.pass", reselected, `"GATE-1"`, `"INTENT-1"`, `{"token":"PRIVATE"}`, before).Replace(string(content))
+	write(t, path, changed)
+	view := log.poll(log.reader(), 5)
+	if len(view.Observations) != 3 || view.Observations[1].Type != "pyramid."+reselected || view.Observations[1].Data != (Evidence{Subject: "INTENT-1", Phase: "plan"}) {
+		t.Fatalf("lost the change: %+v", view.Observations)
+	}
+	if raw, err := json.Marshal(view); err != nil || strings.Contains(string(raw), policyDigest) || strings.Contains(string(raw), "review") {
+		t.Fatal("selection in the snapshot", err)
+	}
+	r := log.reader()
+	p, err := r.inspect(t.Context())
+	must(t, err)
+	_, earlier, err := r.events(t.Context(), p, fixedClock)
+	must(t, err)
+	if want := []routingPolicy{{"PLAN-001", policyDigest, "codex", map[string]string{"check": "review"}, nil}}; !reflect.DeepEqual(earlier, want) {
+		t.Fatalf("unexpected selections %+v", earlier)
+	}
+	for text, want := range map[string]error{`null`: nil, `{"model_policy_sha256":"short"}`: nil, `"text"`: ErrInvalid} {
+		write(t, path, strings.Replace(changed, before, text, 1))
+		if _, got, err := r.events(t.Context(), p, fixedClock); err != want || len(got) != 0 {
+			t.Fatalf("%s: %v %v", text, got, err)
+		}
 	}
 }
 
@@ -101,6 +135,15 @@ func redirect(t *testing.T, path string) {
 }
 
 func TestDelayedReply(t *testing.T) {
+	for _, kind := range []struct {
+		name, extra, last string
+		calls             int
+	}{{"separate", "", "inspect --parallel-ready --max-agents 3", 4}, {"atomic", "--snapshot", atomic, 1}} {
+		t.Run(kind.name, func(t *testing.T) { delayedReply(t, kind.extra, kind.last, kind.calls) })
+	}
+}
+
+func delayedReply(t *testing.T, extra, last string, calls int) {
 	for _, test := range []struct {
 		name   string
 		change func(*testing.T, Config)
@@ -123,12 +166,16 @@ func TestDelayedReply(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			cfg := disposable(t)
 			log := synthetic(t, cfg)
+			log.extra = extra
 			write(t, checkpointFile(cfg), "one")
 			pending, release := make(chan struct{}), make(chan struct{})
 			log.respond = func(name string) string {
-				if strings.HasPrefix(name, "inspect --parallel-ready") {
+				if name == last {
 					close(pending)
 					<-release
+				}
+				if name == atomic {
+					return reply
 				}
 				return replay(name)
 			}
@@ -149,7 +196,7 @@ func TestDelayedReply(t *testing.T) {
 			if err := <-done; err != test.want || !reflect.DeepEqual(result, Snapshot{}) {
 				t.Errorf("stale poll returned %v", err)
 			}
-			if len(log.calls) != 4 || recordedAfterChange(t, cfg, test.want) != after {
+			if len(log.calls) != calls || recordedAfterChange(t, cfg, test.want) != after {
 				t.Fatal("continued querying or wrote after invalidation")
 			}
 		})
@@ -224,6 +271,12 @@ func TestProcessBounds(t *testing.T) {
 	if _, err := execute(ctx, exec.CommandContext(ctx, "/bin/sleep", "10")); err != context.DeadlineExceeded {
 		t.Errorf("timeout: %v", err)
 	}
+	if out, err := execute(t.Context(), exec.Command("/bin/sh", "-c", "(/bin/sleep .5; echo late) &")); err != nil || string(out) != "late\n" {
+		t.Errorf("late output: %q, %v", out, err)
+	}
+	if _, err := execute(t.Context(), exec.Command("/bin/sh", "-c", "/bin/sleep 5 &")); err != context.DeadlineExceeded {
+		t.Errorf("output held back: %v", err)
+	}
 	if _, err := execute(t.Context(), exec.Command("/usr/bin/yes", "PRIVATE")); err != ErrLimit {
 		t.Errorf("output: %v", err)
 	}
@@ -250,7 +303,7 @@ func TestUnsupportedPublicationDoesNotImplyEmptyHistory(t *testing.T) {
 		context: Context{PlanID: "PLAN-001", PlanRevision: 1, GraphVersion: 1, ContextID: "CTX-" + strings.Repeat("B", 32)},
 	}
 	write(t, filepath.Join(root, ".pyramid", "events", "ev1.json"), `{"schema":"pyramid-event-v1","id":"ev1","type":"future.kind","at":"2026-12-20T00:00:00Z","plan_id":"PLAN-001","plan_revision":1,"graph_version":1,"context_id":"CTX-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"}`)
-	events, err := r.events(t.Context(), p, fixedClock)
+	events, _, err := r.events(t.Context(), p, fixedClock)
 	must(t, err)
 	if events != nil {
 		t.Fatal("all event kinds unsupported but history marked available")

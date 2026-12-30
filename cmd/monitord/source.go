@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
+	"io"
 	"time"
 
 	"github.com/KMerdan/pyramid-monitor/adapter/history"
@@ -23,17 +25,29 @@ func (o *sourceOptions) flags(fs *flag.FlagSet) {
 			return nil
 		})
 	}
-	fs.StringVar(&o.Runtime, "runtime", "", "trusted Pyramid Task 5.3.0 directory")
+	fs.StringVar(&o.Runtime, "runtime", "", "trusted Pyramid Task 5.3.0 or 5.4.0 directory")
 	fs.StringVar(&o.Python, "python", "", "absolute trusted interpreter")
 	fs.StringVar(&o.CheckpointDir, "checkpoints", "", "private checkpoint base")
 	fs.BoolVar(&o.Receipts, "receipts", false, "read scoped Pyramid receipts and estimates")
+	fs.StringVar(&o.Activity, "activity", "", "private usage directory with Pyramid's count of model requests")
 	fs.StringVar(&o.Account, "codex-home", "", "explicitly approved Orca Codex account for these grants")
 }
 func (o sourceOptions) open(ctx context.Context, regs []*store.Registration) (service.Source, func(), error) {
-	if len(o.History) == 0 && o.Account == "" && o.Runtime == "" && o.Python == "" && o.CheckpointDir == "" && !o.Receipts {
+	if len(o.History) == 0 && o.Account == "" && o.Runtime == "" && o.Python == "" && o.CheckpointDir == "" && !o.Receipts && o.Activity == "" {
 		return historySource{}, func() {}, nil
 	}
 	return collector.Open(ctx, regs, o.Options)
+}
+
+// Say why a grant cannot be read, once per reason. The text is fixed. Only
+// the opaque registration is named, never its path.
+func notices(out io.Writer) func(string, string) {
+	return func(grant, reason string) {
+		if reason == "" {
+			reason = "readable again"
+		}
+		fmt.Fprintf(out, "monitord: grant %.8s: %s\n", grant, reason)
+	}
 }
 
 type historySource struct{}

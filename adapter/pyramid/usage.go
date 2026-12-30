@@ -28,6 +28,22 @@ func usageHash(value any) string {
 	return fmt.Sprintf("%x", sha256.Sum256(bytes.TrimSuffix(b.Bytes(), []byte("\n"))))
 }
 
+func hexadecimal(s string, size int) bool {
+	return len(s) == size && strings.Trim(s, "0123456789abcdef") == ""
+}
+
+// contentHash is the short digest in the name of a receipt that was kept.
+// Numbers stay as written, so that a fraction keeps its digest.
+func contentHash(data []byte) string {
+	var record map[string]any
+	d := json.NewDecoder(bytes.NewReader(data))
+	d.UseNumber()
+	if d.Decode(&record) != nil {
+		return ""
+	}
+	return usageHash(record)[:16]
+}
+
 type route struct {
 	Plan            string `json:"plan_id"`
 	Policy          string `json:"policy_sha256"`
@@ -79,7 +95,11 @@ type routingPolicy struct {
 	roles, resolved map[string]string
 }
 
-func (policy routingPolicy) estimate(data []byte) (usage.Evidence, bool) {
+// selections holds the plan's active policy and those it replaced, by digest.
+// A run is only ever checked against the one policy it names.
+type selections map[string]routingPolicy
+
+func (known selections) estimate(data []byte) (usage.Evidence, bool) {
 	var row struct {
 		route
 		Schema string
@@ -88,12 +108,12 @@ func (policy routingPolicy) estimate(data []byte) (usage.Evidence, bool) {
 		Output json.RawMessage
 	}
 	var e usage.Evidence
-	if decode(data, &row) != nil || row.Schema != "pyramid-estimate-v1" || row.Plan != policy.plan || row.Policy != policy.hash ||
-		row.At.IsZero() || row.Input == nil || *row.Input < 0 || *row.Input > 1e9 {
+	if decode(data, &row) != nil || row.Schema != "pyramid-estimate-v1" || row.At.IsZero() || row.Input == nil || *row.Input < 0 || *row.Input > 1e9 {
 		return e, false
 	}
+	policy, selected := known[row.Policy]
 	id, ok := row.identity()
-	if !ok || policy.roles[id.Role] == "" {
+	if !ok || !selected || row.Plan != policy.plan || policy.roles[id.Role] == "" {
 		return e, false
 	}
 	e.Identity, e.Kind, e.At = id, usage.Estimate, row.At.UTC()
@@ -113,7 +133,7 @@ func (policy routingPolicy) estimate(data []byte) (usage.Evidence, bool) {
 // Only the binding and output digest determine the filename. Check the host
 // observation separately. A valid foreign binding may veto a shared turn,
 // but its data must never be returned to the caller.
-func (policy routingPolicy) receipt(data []byte, name string) (usage.Evidence, string, bool) {
+func (known selections) receipt(data []byte, name string) (usage.Evidence, string, bool) {
 	var row struct {
 		Schema      string
 		Binding     json.RawMessage
@@ -145,8 +165,9 @@ func (policy routingPolicy) receipt(data []byte, name string) (usage.Evidence, s
 	if b.Host == "codex" {
 		turn = usageHash([]string{o.Session, o.Turn})
 	}
+	policy, selected := known[b.Policy]
 	id, ok := b.identity()
-	if !ok || b.Plan != policy.plan || b.Policy != policy.hash || b.Host != policy.host ||
+	if !ok || !selected || b.Plan != policy.plan || b.Host != policy.host ||
 		b.Model == "" || b.Model != policy.roles[b.Role] || o.Requested != b.Model || o.Effective == "" {
 		return e, turn, false
 	}
@@ -169,8 +190,9 @@ func (policy routingPolicy) receipt(data []byte, name string) (usage.Evidence, s
 
 // usage is called only inside an opted-in Reader.Read, between publication
 // checks. Inspect the active selection, top-level content-addressed receipts
-// and count-only estimates. Never descend into helpers or notes.
-func (r *Reader) usage(ctx context.Context, p publication, observed time.Time) ([]usage.Evidence, error) {
+// and count-only estimates. Never descend into helpers or notes. Selections
+// replaced earlier in this plan come from its validated event chain.
+func (r *Reader) usage(ctx context.Context, p publication, observed time.Time, earlier ...routingPolicy) ([]usage.Evidence, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -179,8 +201,8 @@ func (r *Reader) usage(ctx context.Context, p publication, observed time.Time) (
 	if _, err := os.Lstat(runs); os.IsNotExist(err) {
 		return nil, nil
 	}
-	if !canonical(runs) {
-		return nil, ErrScope
+	if err := located(runs); err != nil {
+		return nil, err
 	}
 	var plan struct {
 		Plan     string `json:"plan_id"`
@@ -204,10 +226,15 @@ func (r *Reader) usage(ctx context.Context, p publication, observed time.Time) (
 	if decode(plan.Policy, &selected) != nil || json.Unmarshal(plan.Policy, &policy) != nil {
 		return nil, ErrInvalid
 	}
-	picks := routingPolicy{plan.Plan, usageHash(policy), selected.Host, selected.Roles, selected.Resolved}
+	picks := selections{}
+	for _, old := range earlier {
+		picks[old.hash] = old
+	}
+	active := routingPolicy{plan.Plan, usageHash(policy), selected.Host, selected.Roles, selected.Resolved}
+	picks[active.hash] = active
 
 	var rows []usage.Evidence
-	owners := map[string]int{}
+	owners, runsSeen := map[string]int{}, map[string]bool{}
 	remaining := int64(maxBytes)
 	for _, spec := range []struct {
 		dir   string
@@ -234,8 +261,11 @@ func (r *Reader) usage(ctx context.Context, p publication, observed time.Time) (
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
+			// A later Check with an equal result takes over the file name. Core
+			// then keeps the earlier receipt beside it, as NAME.DIGEST.json.
 			stem, ok := strings.CutSuffix(name, ".json")
-			if !ok || len(stem) != spec.size || strings.Trim(stem, "0123456789abcdef") != "" {
+			base, digest, kept := strings.Cut(stem, ".")
+			if !ok || !hexadecimal(base, spec.size) || kept && (spec.dir != runs || !hexadecimal(digest, 16)) {
 				continue
 			}
 			data, _, err := readFile(filepath.Join(spec.dir, name), min(remaining, spec.limit))
@@ -245,8 +275,14 @@ func (r *Reader) usage(ctx context.Context, p publication, observed time.Time) (
 			remaining -= int64(len(data))
 			var e usage.Evidence
 			if spec.dir == runs {
+				// One run can be there twice, under both names.
+				run := base + "." + contentHash(data)
+				if kept && stem != run || runsSeen[run] {
+					continue
+				}
+				runsSeen[run] = true
 				var turn string
-				e, turn, ok = picks.receipt(data, stem)
+				e, turn, ok = picks.receipt(data, base)
 				if turn != "" {
 					owners[turn]++
 				}

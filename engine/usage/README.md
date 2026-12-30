@@ -38,8 +38,9 @@ session labels scoped to the worktree.
 | Pyramid estimate | Keep the independent text estimate even when measured data arrives. A recorded input with null output contributes a partial estimate. |
 | Document | Retain a supplied token count separately. No prompt cost or request count can be inferred from a retained artifact. |
 
-The [optional 5.3 reader](../../adapter/pyramid/usage.go) checks the selected
-plan and model policy. It accepts only top-level model-run receipts with a
+The [optional Pyramid reader](../../adapter/pyramid/usage.go) checks the selected
+plan and the model policy named by the row, either the active one or one that
+a published reselection of the same plan replaced. It accepts only top-level model-run receipts with a
 matching canonical binding and output digest, plus count-only files from
 `model-runs/estimates/`. It skips helpers and notes. A receipt filename binds
 the output digest and routing data. It does not authenticate the host

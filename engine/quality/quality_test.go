@@ -13,7 +13,7 @@ func candidate() Current {
 	s := Scope{Worktree: "alpha", Plan: "p", BranchKey: "branch", Context: "ctx", Commit: strings.Repeat("f", 40), Revision: 2, Version: 30}
 	now := time.Date(2026, 7, 8, 12, 0, 0, 0, time.UTC)
 	released := false
-	return Current{Scope: s, At: now, Blocked: 1,
+	return Current{Scope: s, At: now, Blocked: ptr(1),
 		Progress: &Progress{Implemented: Fraction{2, 3}, Verified: Fraction{1, 4}}, Criteria: &Fraction{2, 3},
 		Evidence: &Evidence{Scope: s, ID: "cov", At: now.Add(-time.Second), SourceCurrent: true, Coverage: &Fraction{87, 100}, Gate: "failed", Released: &released}}
 }

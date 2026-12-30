@@ -105,6 +105,47 @@ func TestUsageJoinsHashedWorkerAndUntimedReceipt(t *testing.T) {
 	t.Log("digest-joined 100 measured audit / Check, 120 + 80 partial execution estimate, 1 undated receipt, 0 receipts in week")
 }
 
+// Core 5.4 keeps the receipt of an earlier Check when a later one returns an
+// equal result. Both are runs with turns of their own. The digests in these
+// names come from Core's kept_name.
+func TestKeptReceipts(t *testing.T) {
+	r, p, runs := usageFixture(t)
+	const other, same = "ebee4e10f7bf05a4", "7fdbeeccc7e7aa7a"
+	earlier := strings.NewReplacer(`"private-turn"`, `"earlier-turn"`, `"continuation_notes"`, `"seconds":1.5,"note":"<ü> & \u00e9","continuation_notes"`).Replace(auditRun)
+	beside := func(part string) string { return strings.TrimSuffix(auditName, "json") + part + ".json" }
+	count := func(want ...string) {
+		t.Helper()
+		rows, err := r.usage(t.Context(), p, fixedClock)
+		must(t, err)
+		var turns []string
+		ids := map[string]bool{}
+		for _, e := range rows {
+			if e.Kind != usage.Receipt || e.SharedTurn || e.Phase != "audit" || ids[e.ID] {
+				t.Fatalf("unexpected evidence %+v", e)
+			}
+			ids[e.ID] = true
+			turns = append(turns, e.TurnID)
+		}
+		if !reflect.DeepEqual(turns, want) {
+			t.Fatalf("counted %q", turns)
+		}
+	}
+	const earlierTurn = "0ca8e3f11dce4518a6574504aa332d7c417404ffcaa14d82687c290766cf3b12"
+	count(workerTurn)
+	write(t, filepath.Join(runs, beside(other)), earlier)
+	count(earlierTurn, workerTurn)
+	// The same run under both names is one run.
+	write(t, filepath.Join(runs, beside(same)), auditRun)
+	count(workerTurn, earlierTurn)
+	// A name that does not fit its content proves nothing.
+	write(t, filepath.Join(runs, beside(strings.Repeat("0", 16))), earlier)
+	write(t, filepath.Join(runs, beside(strings.ToUpper(other))), earlier)
+	write(t, filepath.Join(runs, beside(other+".old")), earlier)
+	write(t, filepath.Join(runs, strings.Repeat("0", 64)+"."+other+".json"), earlier)
+	write(t, filepath.Join(runs, "estimates", strings.Repeat("a", 32)+"."+other+".json"), estimateRun)
+	count(workerTurn, earlierTurn)
+}
+
 func TestUsageRejectsTurnReuseInvalidBindingsAndRedirects(t *testing.T) {
 	ctx := t.Context()
 	review := strings.Replace(auditRun, `"operation":"audit"`, `"operation":"review"`, 1)
@@ -153,6 +194,50 @@ func TestUsageRejectsTurnReuseInvalidBindingsAndRedirects(t *testing.T) {
 	if _, err := r.usage(ctx, p, fixedClock); !errors.Is(err, ErrScope) {
 		t.Fatal(err)
 	}
+}
+
+// Core 5.4 can change the models of a running plan. Earlier runs keep the
+// policy they were approved under and must neither vanish nor match the new one.
+func TestEarlierSelectionKeepsItsUsage(t *testing.T) {
+	const (
+		current = "70ee6d16b41e4ccb5d6d4b8488146598f548c8ac66a83d25ca3d750c2992312d"
+		newName = "6c216ec9a0d43fd8d2da00898639ae81e224ed0e57ba7864d0b64a2cd6609674.json"
+		badName = "693e7f1304a21ce6e7e1ba664680318830e09fd2304860ca949bcbf0ed7fb098.json"
+		newPlan = `{"plan_id":"PLAN-001","revision":2,"model_policy":{"host":"claude","roles":{"plan":"one","execute":"two","check":"three","advise":"four"},"resolved":{"plan":"claude-one","execute":"claude-two[1m]","check":"claude-three","advise":"claude-four"}}}`
+		newRun  = `{"schema":"pyramid-model-run-v1","binding":{"host":"claude","role":"check","model":"three","resolved":"claude-three","operation":"audit","node":"TASK-1","plan_id":"PLAN-001","policy_sha256":"` + current + `","guard":"private-guard","selection_generation":"EVENT-PRIVATE"},"output_sha256":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","observation":{"session":"later-thread","turn":"later-turn","requested":"three","effective":"claude-three"}}`
+		// The new model name under the earlier policy.
+		badRun = `{"schema":"pyramid-model-run-v1","binding":{"host":"codex","role":"check","model":"three","operation":"audit","node":"TASK-1","plan_id":"PLAN-001","policy_sha256":"` + policyDigest + `","guard":"private-guard"},"output_sha256":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd","observation":{"session":"s","turn":"t","requested":"three","effective":"three"}}`
+	)
+	r, p, runs := usageFixture(t)
+	write(t, filepath.Join(runs, "..", "plan.json"), newPlan)
+	write(t, filepath.Join(runs, newName), newRun)
+	write(t, filepath.Join(runs, badName), badRun)
+	write(t, filepath.Join(runs, "estimates", strings.Repeat("a", 32)+".json"), estimateRun)
+	count := func(want int, earlier ...routingPolicy) []usage.Evidence {
+		t.Helper()
+		rows, err := r.usage(t.Context(), p, fixedClock, earlier...)
+		must(t, err)
+		if len(rows) != want {
+			t.Fatalf("expected %d rows, got %d", want, len(rows))
+		}
+		return rows
+	}
+	count(1)
+	old := routingPolicy{"PLAN-001", policyDigest, "codex", map[string]string{"plan": "alpha", "execute": "beta", "check": "review", "advise": "delta"}, nil}
+	rows := count(3, old)
+	for _, e := range rows {
+		if e.SharedTurn || e.WorktreeID != "fixture" {
+			t.Fatal("selections mixed")
+		}
+	}
+	report, err := account.Analyze("fixture", "PLAN-001", workerHistory(t), time.Time{}, time.Time{}, fixedClock, rows...)
+	must(t, err)
+	if report.Total.Receipts != 2 || *report.ByPhase["audit"].Measured != 100 || *report.ByPhase["execute"].Estimated != 120 {
+		t.Fatalf("lost the usage of an earlier selection: %+v", report)
+	}
+	foreign := old
+	foreign.plan = "PLAN-002"
+	count(1, foreign)
 }
 
 // Exercise the real receipt reader and history adapter together. A request

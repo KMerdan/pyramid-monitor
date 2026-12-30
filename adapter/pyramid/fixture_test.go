@@ -67,7 +67,11 @@ type trace struct {
 	mu      sync.Mutex
 	git     int
 	calls   []string
-	respond func(string) string
+	respond func(string) string // a reply that starts with exit2 fails with 2
+	// Help output is part of the contract but reads no project. Count it
+	// apart from the queries. Extra text stands for later capabilities.
+	probes []string
+	extra  string
 }
 
 func (log *trace) run(ctx context.Context, cmd *exec.Cmd) ([]byte, error) {
@@ -82,6 +86,12 @@ func (log *trace) run(ctx context.Context, cmd *exec.Cmd) ([]byte, error) {
 		if strings.HasPrefix(env, "PYTHONPATH=") || strings.HasPrefix(env, "PRIVATE_TEST=") {
 			log.t.Error("inherited caller environment")
 		}
+		if strings.HasPrefix(env, "PYRAMID_USAGE_DIR=") && (cfg.ActivityDir == "" || env != "PYRAMID_USAGE_DIR="+cfg.ActivityDir) {
+			log.t.Error("unapproved usage directory")
+		}
+	}
+	if cfg.ActivityDir != "" && !slices.Contains(cmd.Env, "PYRAMID_USAGE_DIR="+cfg.ActivityDir) {
+		log.t.Error("usage directory not passed on")
 	}
 	if cmd.Path == "/usr/bin/git" {
 		log.git++
@@ -91,25 +101,56 @@ func (log *trace) run(ctx context.Context, cmd *exec.Cmd) ([]byte, error) {
 		return execute(ctx, cmd)
 	}
 	python, err := filepath.EvalSymlinks(cfg.Python)
-	if err != nil || cmd.Path != python || cmd.Dir != cfg.Runtime || len(cmd.Args) < 10 ||
-		!slices.Equal(cmd.Args[1:6], []string{"-E", "-s", "-S", "-B", filepath.Join(cfg.Runtime, "scripts", "pyramid.py")}) ||
-		cmd.Args[7] != "--project" || cmd.Args[8] != cfg.Root || cmd.Args[len(cmd.Args)-1] != "--json" {
+	if err != nil || cmd.Path != python || cmd.Dir != cfg.Runtime || len(cmd.Args) < 8 ||
+		!slices.Equal(cmd.Args[1:6], []string{"-E", "-s", "-S", "-B", filepath.Join(cfg.Runtime, "scripts", "pyramid.py")}) {
+		return nil, fmt.Errorf("unexpected runtime launch")
+	}
+	if len(cmd.Args) == 8 && cmd.Args[7] == "--help" && slices.Contains([]string{"inspect", "models"}, cmd.Args[6]) {
+		log.probes = append(log.probes, cmd.Args[6])
+		if log.respond != nil {
+			return []byte(help[cmd.Args[6]] + log.extra), nil
+		}
+		return execute(ctx, cmd)
+	}
+	if len(cmd.Args) < 10 || cmd.Args[7] != "--project" || cmd.Args[8] != cfg.Root || cmd.Args[len(cmd.Args)-1] != "--json" {
 		return nil, fmt.Errorf("unexpected runtime invocation")
 	}
 	name := strings.Join(append([]string{cmd.Args[6]}, cmd.Args[9:len(cmd.Args)-1]...), " ")
 	log.calls = append(log.calls, name)
 	switch name {
-	case "validate", "inspect --status --full", "inspect --continuation", "inspect --parallel-ready --max-agents 3":
+	case "validate", "inspect --status --full", "inspect --continuation", "inspect --parallel-ready --max-agents 3", atomic:
 	default:
 		return nil, fmt.Errorf("unexpected query")
 	}
 	if log.respond != nil {
-		return []byte(log.respond(name)), nil
+		reply, failed := strings.CutPrefix(log.respond(name), exit2)
+		if failed {
+			return []byte(reply), fmt.Errorf("%w: %w", ErrInvalid, exec.Command("/bin/sh", "-c", "exit 2").Run())
+		}
+		return []byte(reply), nil
 	}
 	return execute(ctx, cmd)
 }
 
+const (
+	atomic = "inspect --snapshot --max-agents 3"
+	exit2  = "exit 2\n"
+)
+
+// separate is one reading from the older queries.
+var separate = []string{"validate", "inspect --status --full", "inspect --continuation", "inspect --parallel-ready --max-agents 3", "inspect --continuation"}
+
+// poll expects that many separate queries. A runtime with the atomic reply
+// always answers with that one instead.
 func (log *trace) poll(r *Reader, expected int) Snapshot {
+	log.t.Helper()
+	if r.snapshot {
+		return log.pollAs(r, atomic)
+	}
+	return log.pollAs(r, separate[:expected]...)
+}
+
+func (log *trace) pollAs(r *Reader, want ...string) Snapshot {
 	t := log.t
 	t.Helper()
 	before := recordedState(t, log.cfg)
@@ -119,8 +160,7 @@ func (log *trace) poll(r *Reader, expected int) Snapshot {
 	if got := recordedState(t, log.cfg); before != got {
 		t.Fatal("poll modified fixture inventory")
 	}
-	want := []string{"validate", "inspect --status --full", "inspect --continuation", "inspect --parallel-ready --max-agents 3", "inspect --continuation"}
-	if actual := log.calls[calls:]; !slices.Equal(actual, want[:expected]) || log.git-git != expected+2 {
+	if actual := log.calls[calls:]; !slices.Equal(actual, want) || log.git-git != len(want)+2 {
 		t.Errorf("unexpected query log %v, Git checks %d", actual, log.git-git)
 	}
 	encoded, err := json.Marshal(view)
@@ -139,6 +179,16 @@ func rejected(t *testing.T, r *Reader, want error) {
 	if err != want || !reflect.DeepEqual(got, Snapshot{}) {
 		t.Fatalf("wanted empty result and %v, got %v", want, err)
 	}
+}
+
+// Shortened from the released 5.3.0 command.
+var help = map[string]string{
+	"inspect": `usage: pyramid inspect [-h] --project PROJECT [--node NODE] [--status] [--full]
+                       [--continuation [NODE]] [--parallel-ready] [--max-agents MAX_AGENTS] [--json]
+`,
+	"models": `usage: pyramid models [-h]
+                      {catalog,select,confirm,context,preflight,consent,run,pending-checks,collect,budget,diagnose,pin} ...
+`,
 }
 
 const native = `{"id":"CTX-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB","plan_id":"PLAN-001","plan_revision":2,"graph_version":3}`
@@ -183,6 +233,17 @@ func synthetic(t *testing.T, cfg Config) *trace {
 		write(t, filepath.Join(dir, "events", id+".json"), record)
 	}
 	return &trace{cfg: cfg, t: t, respond: replay}
+}
+
+// Core 5.4 differs in the version, in one extra command and in the lock file
+// that every project created through the command line already has.
+func synthetic54(t *testing.T, cfg Config) *trace {
+	t.Helper()
+	log := synthetic(t, cfg)
+	write(t, filepath.Join(cfg.Runtime, ".codex-plugin/plugin.json"), `{"name":"pyramid-task","version":"5.4.0"}`)
+	write(t, filepath.Join(cfg.Root, ".pyramid/lock"), "")
+	log.extra = "{catalog,select,reselect,confirm}"
+	return log
 }
 
 func (log *trace) reader() *Reader {

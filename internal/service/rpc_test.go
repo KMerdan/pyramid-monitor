@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -151,6 +152,106 @@ func TestHintCannotAuthorizeAndRetiredCheckout(t *testing.T) {
 	check(t, Consume(t.Context(), f.home, b.ID, false, &out))
 	if !bytes.Contains(out.Bytes(), []byte(b.ID)) || bytes.Contains(out.Bytes(), []byte(f.home)) {
 		t.Fatal("wrong CLI scope")
+	}
+}
+
+// Nobody sees a checkout while it may not be inspected, not even over an idle
+// subscription. Its grant and route outlive that time.
+func TestDeniedCheckoutIsUnavailable(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("permissions do not restrict root")
+	}
+	f := newFixture(t)
+	f.every = 20 * time.Millisecond
+	f.start(t, f.a, f.b)
+	routes := f.routes()
+	view, err := f.a.Snapshot(t.Context())
+	check(t, err)
+	scope := map[string]any{"worktree_id": f.a.ID()}
+	after := map[string]any{"worktree_id": f.a.ID(), "after": view.Cursor}
+	idle := f.hello(t)
+	subscribe(t, idle, f.a, view.Cursor)
+	root := f.a.Root()
+	t.Cleanup(func() { os.Chmod(root, 0700) })
+	check(t, os.Chmod(root, 0))
+	expectClosed(t, idle)
+	c := f.hello(t)
+	wantFault(t, rpc(t, c, "snapshot", scope), unavailable)
+	wantFault(t, rpc(t, c, "subscribe", after), unavailable)
+	check(t, Consume(t.Context(), f.home, f.b.ID(), false, io.Discard))
+	check(t, os.Chmod(root, 0700))
+	subscribe(t, c, f.a, view.Cursor)
+	if body := decode(rpc(t, c, "snapshot", scope)["result"]); body.str("cursor") != view.Cursor {
+		t.Fatalf("unexpected reading %s", body)
+	}
+	if !reflect.DeepEqual(routes, f.routes()) {
+		t.Fatal("changed the routes")
+	}
+}
+
+// The metadata and each directory in it count like the checkout itself, also
+// for a reply or a hint that was ready before access went away.
+func TestDeniedMetadataIsUnavailable(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("permissions do not restrict root")
+	}
+	f := newFixture(t)
+	meta := filepath.Join(f.a.Root(), ".pyramid")
+	deep := filepath.Join(meta, "history/records")
+	check(t, os.MkdirAll(deep, 0700))
+	f.start(t, f.a, f.b)
+	routes := f.routes()
+	scope := map[string]any{"worktree_id": f.a.ID()}
+	report := map[string]any{"worktree_id": f.a.ID(), "as_of": "2026-12-27T01:00:00Z", "window": map[string]any{"start": "2026-12-21", "end": "2026-12-28", "time_zone": "UTC"}}
+	events := 0
+	for _, path := range []string{meta, filepath.Dir(deep)} {
+		for _, mode := range []os.FileMode{0, 0300, 0600} {
+			view, err := f.a.Snapshot(t.Context())
+			check(t, err)
+			after := map[string]any{"worktree_id": f.a.ID(), "after": view.Cursor}
+			c, idle := f.hello(t), f.hello(t)
+			subscribe(t, idle, f.a, view.Cursor)
+			t.Cleanup(func() { os.Chmod(path, 0700) })
+			check(t, os.Chmod(path, mode))
+			for method, params := range map[string]map[string]any{"snapshot": scope, "subscribe": after, "report": report} {
+				wantFault(t, rpc(t, c, method, params), unavailable)
+			}
+			events++
+			check(t, commit(t.Context(), f.a, events))
+			expectClosed(t, idle)
+			check(t, Consume(t.Context(), f.home, f.b.ID(), false, io.Discard))
+			check(t, os.Chmod(path, 0700))
+
+			for method, params := range map[string]map[string]any{"snapshot": scope, "report": report} {
+				for name, late := range map[string]func(){
+					"lasting":           func() { os.Chmod(path, mode) },
+					"met by another":    func() { os.Chmod(path, mode); f.a.Readable(context.Background()); os.Chmod(path, 0700) },
+					"met by the reader": f.a.Deny,
+				} {
+					f.src.mu.Lock()
+					f.src.late = late
+					f.src.mu.Unlock()
+					t.Log(name)
+					wantFault(t, rpc(t, c, method, params), unavailable)
+					check(t, os.Chmod(path, 0700))
+				}
+			}
+			if body := decode(rpc(t, c, "snapshot", scope)["result"]); body.str("worktree_id") != f.a.ID() {
+				t.Fatalf("lost the grant: %s", body)
+			}
+		}
+	}
+	// Reading does not need permission to write. What lies deeper shows when
+	// the source reads it.
+	for path, mode := range map[string]os.FileMode{meta: 0500, deep: 0} {
+		check(t, os.Chmod(path, mode))
+		if body := decode(rpc(t, f.hello(t), "snapshot", scope)["result"]); body.str("worktree_id") != f.a.ID() {
+			t.Fatalf("refused a readable project: %s", body)
+		}
+		check(t, os.Chmod(path, 0700))
+	}
+	if !reflect.DeepEqual(routes, f.routes()) {
+		t.Fatal("changed the routes")
 	}
 }
 

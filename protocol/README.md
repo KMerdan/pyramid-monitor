@@ -84,13 +84,58 @@ has a null value and a reason. Keep measured and estimated series separate.
 Older clients skip unknown metric names. Receipt and event counts do not establish
 model usage or an audit verdict.
 
+The optional flag `core.recovery_required` in `extensions` says that the owning
+tool left a change unfinished and only its owner can complete it. Show it at
+most as an explanation beside the old values. It never offers a repair. A
+sender sets it only on a `stale` snapshot, while the source itself reports the
+interruption. A busy, locked or denied source, a scope without any earlier
+reading, a report and a `current` snapshot never carry it. See the
+[interrupted change](v1/examples/interrupted.jsonl). Setting and clearing it
+each publish a new cursor.
+
+## Measurements and missing values
+
+A server can add metric names without a new version. It never changes the
+meaning of a name and adds no state or reason. Skip unknown names and treat an
+absent name as unknown. The [example](v1/examples/measured.jsonl) shows a
+measured, an edited, an unreadable and an unsupported source in turn. It is
+also valid under the schema of the first v1 release.
+
+| Name | Value | Unavailable |
+| --- | --- | --- |
+| `coverage_required` | 1 if the plan or repository requires a minimum, 0 if the plan switched it off | Neither says anything (`no_evidence`) or the runtime cannot tell (`unsupported`) |
+| `threshold_bp` | The required minimum | None is set, or as above |
+| `coverage_bp`, `covered_lines`, `total_lines` | A completed measurement of exactly the present sources | Never measured (`no_evidence`), edited since or no valid result (`incomplete`), plan below the repository's minimum (`conflict`), no such report (`not_collected` for the ratio, `unsupported` for the lines) |
+| `coverage_audit` | 1 if the recorded coverage audit passed, 0 if it failed | The last audit recorded no coverage (`no_evidence`), unknown writer or no such report (`unsupported`) |
+| `proofs_current`, `proofs_stale`, `proofs_missing`, `evidence_bp` | Nodes that need evidence by freshness of their proof, and the share of current ones | The list was cut (`incomplete`), or the plan or runtime binds no evidence to its sources (`unsupported`) |
+| `model_attempts`, `model_results`, `model_unlinked` | Recorded model requests of this plan, accepted results, and accepted results without a recorded request | Source not selected (`not_collected`), nothing recorded (`no_evidence`), unreadable (`incomplete`), no such counts (`unsupported`) |
+| `holds`, `conflicts` | Tasks explicitly put on hold, and pairs that must not run together | The reply has no such list (`unsupported`) |
+| `read.snapshot` | 1 if a single reply described the state, 0 if several queries on one publication did | |
+
+- A requirement, the present measurement and a past audit are independent.
+  Show them side by side and derive none from another. `insights.gate` repeats
+  the runtime's verdict on the present sources. It is `failed` only below the
+  minimum, `disabled` only by an explicit choice and `unavailable` for every
+  missing, broken or unknown answer. `insights.audit` stays history. It can
+  say `passed` while `coverage_audit` is unavailable, namely if an older
+  release passed the gate or the minimum came later.
+- A cut list still has a known total if the runtime counted the rest. Without
+  that count the value is `partial`, or unavailable if no row was left. A
+  positive `ready` beside the action `waiting` means that the reply left out
+  how to start those tasks. The blocker `unknown` means that something is
+  blocked for a reason the reply does not give.
+- A `stale` reading loses every value that held only for the files of that
+  moment, namely `coverage_bp`, `covered_lines`, `total_lines`, `evidence_bp`
+  and `proofs_*`. A requirement, an audit and a count stay with their old time.
+- A model request is not a cost. Unlinked results get no estimated amount.
+
 ## Error behavior
 
 | Code | Meaning | Client action |
 | --- | --- | --- |
 | -32700, -32600 | Malformed JSON or invalid request | Discard the message. A null ID is permitted only when the request cannot be identified. |
 | -32601, -32602 | Unknown method or invalid parameters | Check advertised capabilities and the request schema. |
-| -32603, -32006 | Internal error or temporarily unavailable | Show freshness and retry with bounded backoff. |
+| -32603, -32006 | Internal error or temporarily unavailable | Nothing can be confirmed, so clear earlier values. Keep the ID and retry with bounded backoff. |
 | -32001 | Unsupported protocol version | Stop and report the mismatch. |
 | -32002 | Scope denied | Clear the view and revoke the subscription. |
 | -32003 | Resync required | Request a new snapshot before subscribing. |
@@ -139,7 +184,7 @@ to the same scope and cursor as the metrics.
   categorized next step and any authorized role or deadline are historical.
   Use `paused` when a task is paused without a current source comparison.
   A `resume` action requires a saved handoff for that same task and a
-  `current` source comparison. Core 5.3.0 reports this check as unknown.
+  `current` source comparison. Core 5.3.0 and 5.4.0 report this check as unknown.
   A conflict names a task related to the selected task.
 - `audit` is the latest observed audit in publication order, including when
   there are gaps. A positive `missing_versions` metric counts gaps in the
@@ -161,7 +206,8 @@ to the same scope and cursor as the metrics.
   Other reasons can leave the breakdown incomplete.
 - `implemented` uses `executable` as its denominator, `verified` uses `primary`.
   `declared` is criteria presence. `recorded_passes` over `gates` is history.
-  A future authoritative coverage adapter can supply `covered_lines`,
-  `total_lines`, `threshold_bp`, `tracing_bp`, `evidence_bp`, `qa_passed`,
-  `qa_failed` and `qa_skipped` independently. Ratios use basis points.
-  Current 5.3.0 reads leave unavailable facts absent.
+  Ratios use basis points. `scope` and `proof` belong to the present line
+  coverage, see [measurements](#measurements-and-missing-values). `proof` is
+  the start of the runtime's own evidence reference and only set together with
+  a completed measurement. `tracing_bp`, `qa_passed`, `qa_failed` and
+  `qa_skipped` are reserved. No current source supplies them.

@@ -55,6 +55,10 @@ func (h *Binding[T]) listen() {
 			}
 			close(update.ready)
 		case <-tick:
+			// Somebody may just have been denied, for example another client.
+			h.s.mu.Lock()
+			h.renew()
+			h.s.mu.Unlock()
 			if w != nil && w.dirty() {
 				// Errors and overflow have the same meaning as a real event.
 				// Reopen against the next inventory, even if a path was reused.

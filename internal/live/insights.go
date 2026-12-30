@@ -28,6 +28,26 @@ func alias(scope, id string) string {
 	return fmt.Sprintf("REF-%X", sha256.Sum256([]byte(scope+"\x00"+id)))[:14]
 }
 func known(v uint64) service.Metric { return service.Metric{State: "known", Value: &v} }
+func missing(reason string) service.Metric {
+	return service.Metric{State: "unavailable", Reason: reason}
+}
+
+// atLeast is a count that may miss some. None found then says nothing.
+func atLeast(n uint64) service.Metric {
+	if n == 0 {
+		return missing("incomplete")
+	}
+	return service.Metric{State: "partial", Reason: "incomplete", Value: &n}
+}
+
+// listed counts a list that the runtime can cut short.
+func listed(p pyramid.Snapshot, name string, rows int) service.Metric {
+	n, complete := p.Total(name, rows)
+	if complete {
+		return known(n)
+	}
+	return atLeast(n)
+}
 
 // This summary describes the native frontier. It never schedules a task or
 // treats a recorded gate or an implementation count as current acceptance.
@@ -50,14 +70,20 @@ func describe(d *insights.Details, m map[string]service.Metric, p pyramid.Snapsh
 	}
 	c := p.Current
 	d.Outcome = ref(c.Outcome)
-	if c.Holds != nil {
-		m["holds"] = known(uint64(len(c.Holds)))
+	short := func(list string) bool { _, ok := p.Omitted[list]; return ok }
+	if c.Holds != nil || short("holds") {
+		m["holds"] = listed(p, "holds", len(c.Holds))
 	}
-	m["ready"] = known(uint64(len(c.Ready)))
-	m["working"] = known(uint64(len(c.Working)))
-	m["paused"] = known(uint64(len(c.Paused)))
-	m["conflicts"] = known(uint64(len(c.Conflicts)))
-	m["gates"] = known(uint64(len(p.RecordedGates)))
+	m["ready"] = listed(p, "ready", len(c.Ready))
+	m["working"] = listed(p, "working", len(c.Working))
+	m["paused"] = listed(p, "paused", len(c.Paused))
+	m["conflicts"] = listed(p, "conflicts", len(c.Conflicts))
+	for _, name := range []string{"holds", "conflicts"} {
+		if m[name].State == "unavailable" {
+			m[name] = missing("unsupported") // this kind of reply has no such list
+		}
+	}
+	m["gates"] = listed(p, "gates", len(p.RecordedGates))
 	var passed uint64
 	for _, g := range p.RecordedGates {
 		if g.Verification == "passed" {
@@ -65,6 +91,17 @@ func describe(d *insights.Details, m map[string]service.Metric, p pyramid.Snapsh
 		}
 	}
 	m["recorded_passes"] = known(passed)
+	if short("gates") {
+		m["recorded_passes"] = atLeast(passed)
+		if p.Progress != nil {
+			m["recorded_passes"] = known(p.Progress.Passed)
+		}
+	}
+	m["read.snapshot"] = known(0)
+	if p.Atomic {
+		m["read.snapshot"] = known(1)
+	}
+	requests(m, p.Activity)
 	var task string
 	if c.Focus != nil {
 		d.Review = "waiting"
@@ -89,11 +126,15 @@ func describe(d *insights.Details, m map[string]service.Metric, p pyramid.Snapsh
 		m["batch_size"] = known(uint64(len(c.Parallel[0])))
 	case len(c.Serial) > 0:
 		d.Action, task = "serial", c.Serial[0]
+	case len(c.Ready) > 0:
+		d.Action = "waiting" // the runtime left out how to start them
 	case len(c.Paused) > 0:
 		d.Action, task = "paused", c.Paused[0]
 	case len(c.Blocked) > 0:
 		d.Action, d.Blocker, task = "resolve", "blocked", c.Blocked[0]
-		if c.Holds != nil {
+		if short("holds") {
+			d.Blocker = "unknown"
+		} else if c.Holds != nil {
 			d.Blocker = "prerequisite"
 		}
 	case c.ClosureReady:
@@ -116,10 +157,10 @@ func describe(d *insights.Details, m map[string]service.Metric, p pyramid.Snapsh
 		}
 	}
 	for _, v := range p.Continuations {
-		if v.SavedCheckpoint {
+		if v.SavedCheckpoint && !short("continuation") {
 			d.Checkpoint++
 		}
-		if v.SavedHandoff {
+		if v.SavedHandoff && !short("continuation") {
 			d.Handoff++
 		}
 		if (v.SavedHandoff || v.SavedCheckpoint) && (d.SavedTask == "" || task == v.Node) {
@@ -133,8 +174,16 @@ func describe(d *insights.Details, m map[string]service.Metric, p pyramid.Snapsh
 		}
 	}
 	d.Gate = "unavailable"
-	if q.CoverageGate == "passed" || q.CoverageGate == "failed" {
+	switch q.CoverageGate {
+	case "passed", "failed", "stale", "disabled", "not_applicable":
 		d.Gate = q.CoverageGate
+	}
+	if v := p.Coverage; v != nil {
+		d.Scope = map[string]string{"project": "project_lines", "changed": "changed_lines"}[v.Scope]
+		// The runtime's own reference, short enough to compare by eye.
+		if sum, ok := strings.CutPrefix(v.Evidence, "sha256:"); ok && len(sum) >= 12 {
+			d.Proof = "SHA256-" + strings.ToUpper(sum[:12])
+		}
 	}
 	// A gap can hide a newer audit. Preserve the latest observed audit as
 	// history and leave the independent current gate untouched.
@@ -180,6 +229,35 @@ func describe(d *insights.Details, m map[string]service.Metric, p pyramid.Snapsh
 			s.Successes, s.Samples = rate.Numerator, rate.Denominator
 		}
 		d.Series = append(d.Series, s)
+	}
+}
+
+// requests keeps attempts, accepted results and results without a recorded
+// attempt apart. No record is not a zero, and none of them is a cost.
+func requests(m map[string]service.Metric, a *pyramid.Activity) {
+	names := []string{"model_attempts", "model_results", "model_unlinked"}
+	if a == nil || a.Status == "unsupported" {
+		reason := "not_collected"
+		if a != nil {
+			reason = a.Status
+		}
+		for _, name := range names {
+			m[name] = missing(reason)
+		}
+		return
+	}
+	count := known
+	if a.Truncated || a.Status != "available" && a.Status != "empty" {
+		count = atLeast
+	}
+	m["model_results"], m["model_unlinked"] = count(a.Results), count(a.Unlinked)
+	switch {
+	case a.Attempts == nil:
+		m["model_attempts"] = missing("incomplete")
+	case *a.Attempts == 0 && a.Status == "empty":
+		m["model_attempts"] = missing("no_evidence")
+	default:
+		m["model_attempts"] = count(*a.Attempts)
 	}
 }
 

@@ -295,6 +295,11 @@
           "propertyNames": {"$ref": "#/$defs/key"}, "additionalProperties": {"type": "boolean"}
         }
       },
+      "if": {
+        "required": ["extensions"],
+        "properties": {"extensions": {"required": ["core.recovery_required"], "properties": {"core.recovery_required": {"const": true}}}}
+      },
+      "then": {"properties": {"kind": {"const": "snapshot"}, "freshness": {"const": "stale"}}},
       "oneOf": [
         {
           "properties": {"kind": {"const": "hello"}},

@@ -101,6 +101,7 @@ func live(ctx context.Context, args []string, stdout io.Writer) error {
 		}
 		regs = append(regs, reg)
 	}
+	opts.Notice = notices(os.Stderr)
 	src, closeSource, err := opts.open(ctx, regs)
 	if err != nil {
 		return err

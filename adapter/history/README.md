@@ -21,7 +21,8 @@ bin/monitord serve -grant "$id=$root" -codex-sessions "$approved_sessions"
 | `-claude-projects DIR` | Claude Code JSONL under an approved projects directory or a single project directory. |
 | `-opencode-db FILE` | Read-only OpenCode SQLite. Supports session/message and session_v2/session_message tables. |
 | `-codex-home DIR` | Existing [temporary worker hook](../codex/) ledger for one account. This does not authorize transcript access. |
-| `-runtime DIR -python FILE -checkpoints DIR -receipts` | Optional existing Pyramid 5.3 reader and current-plan evidence. |
+| `-runtime DIR -python FILE -checkpoints DIR -receipts` | Optional existing [Pyramid reader](../pyramid/) and current-plan evidence. |
+| `-activity DIR` | Optional addition to `-runtime`. Totals of the model requests that Pyramid Task recorded for the current plan. They carry no tokens and are never added to the figures below. |
 
 The first three flags can be repeated for distinct sources. They also
 work with the service manager's install/configure arguments. To stop
@@ -64,7 +65,7 @@ authorized hook and native history keep their existing storage policies.
 - A unique Codex session and turn can join an accepted Pyramid receipt.
   Exact model keys must agree when both are available. Missing links,
   other plans and disputed turns stay in the worktree total. Claude Code
-  and OpenCode history currently have no verified 5.3 turn join. They
+  and OpenCode history currently have no verified Pyramid turn join. They
   contribute to provider, model family and session views. Estimates and
   documents stay separate from all measured counters.
 
