@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="352" viewBox="0 0 1120 352" lang="zh-CN" role="img" aria-labelledby="monitor-zh-title monitor-zh-desc">
+<title id="monitor-zh-title">Pyramid Monitor</title>
+<desc id="monitor-zh-desc">多个工作树，一处看进展。</desc>
+<defs>
+<linearGradient id="monitor-zh-paper" x2="0.97" y2="0.23"><stop offset="0" stop-color="#fcfdff"/><stop offset="1" stop-color="#f0f5ff"/></linearGradient>
+<linearGradient id="monitor-zh-high" x2="0.85" y2="0.6"><stop offset="0" stop-color="#6796ff"/><stop offset="0.5" stop-color="#194bea"/><stop offset="1" stop-color="#123bbf"/></linearGradient>
+<linearGradient id="monitor-zh-shade" x2="0.7" y2="0.65"><stop offset="0" stop-color="#426dec"/><stop offset="0.5" stop-color="#123bbf"/><stop offset="1" stop-color="#092989"/></linearGradient>
+<linearGradient id="monitor-zh-wash" x2="0.96" y2="0.3"><stop offset="0" stop-color="#fff"/><stop offset="0.5" stop-color="#dceaff"/><stop offset="1" stop-color="#a8c6ff"/></linearGradient>
+<linearGradient id="monitor-zh-dark" x2="0.78" y2="0.88"><stop offset="0" stop-color="#194bea"/><stop offset="1" stop-color="#061f89"/></linearGradient>
+<linearGradient id="monitor-zh-sky" x2="1" y2="0.65"><stop offset="0" stop-color="#f1f7ff"/><stop offset="0.5" stop-color="#abcaff"/><stop offset="1" stop-color="#689bf8"/></linearGradient>
+<linearGradient id="monitor-zh-cap" x2="0.45" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="0.5" stop-color="#e6efff"/><stop offset="1" stop-color="#bfd7ff"/></linearGradient>
+<linearGradient id="monitor-zh-glow" x2="0.2" y2="1"><stop offset="0" stop-color="#3863ed"/><stop offset="0.5" stop-color="#719bff"/><stop offset="1" stop-color="#1747e0"/></linearGradient>
+<pattern id="monitor-zh-dots" width="17" height="17" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".9" fill="#8ca8dc" opacity=".5"/></pattern>
+<radialGradient id="monitor-zh-fade"><stop offset=".24" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></radialGradient><mask id="monitor-zh-field"><ellipse cx="840" cy="186" rx="370" ry="276" fill="url(#monitor-zh-fade)"/></mask>
+<radialGradient id="monitor-zh-shadow"><stop stop-color="#2b5dd9" stop-opacity=".25"/><stop offset="1" stop-color="#3a71ef" stop-opacity="0"/></radialGradient>
+</defs>
+<style>
+.copy{font-family:"Helvetica Neue",Helvetica,Arial,"PingFang SC","Microsoft YaHei",sans-serif}
+.display{font-family:Georgia,"Times New Roman","Songti SC","Noto Serif CJK SC",serif;font-style:italic}
+.mono{font-family:Menlo,Consolas,"Liberation Mono",monospace}
+</style>
+<rect x="0.6" y="0.6" width="1118.8" height="350.8" rx="16" fill="url(#monitor-zh-paper)" stroke="#d2def3" stroke-width="1.2" />
+<g stroke-linejoin="round" stroke-linecap="round">
+<g mask="url(#monitor-zh-field)">
+<rect x="478" y="-5" width="650" height="380" rx="0" fill="url(#monitor-zh-dots)" stroke="none" stroke-width="1" />
+<path d="M503,-115.2 1183,143.2M503,143.2 1183,-115.2M503,-95.2 1183,163.2M503,163.2 1183,-95.2M503,-75.2 1183,183.2M503,183.2 1183,-75.2M503,-55.2 1183,203.2M503,203.2 1183,-55.2M503,-35.2 1183,223.2M503,223.2 1183,-35.2M503,-15.2 1183,243.2M503,243.2 1183,-15.2M503,4.8 1183,263.2M503,263.2 1183,4.8M503,24.8 1183,283.2M503,283.2 1183,24.8M503,44.8 1183,303.2M503,303.2 1183,44.8M503,64.8 1183,323.2M503,323.2 1183,64.8M503,84.8 1183,343.2M503,343.2 1183,84.8M503,104.8 1183,363.2M503,363.2 1183,104.8M503,124.8 1183,383.2M503,383.2 1183,124.8M503,144.8 1183,403.2M503,403.2 1183,144.8M503,164.8 1183,423.2M503,423.2 1183,164.8M503,184.8 1183,443.2M503,443.2 1183,184.8M503,204.8 1183,463.2M503,463.2 1183,204.8M503,224.8 1183,483.2M503,483.2 1183,224.8M503,244.8 1183,503.2M503,503.2 1183,244.8M503,264.8 1183,523.2M503,523.2 1183,264.8M503,284.8 1183,543.2M503,543.2 1183,284.8M503,304.8 1183,563.2M503,563.2 1183,304.8M503,324.8 1183,583.2M503,583.2 1183,324.8M503,344.8 1183,603.2M503,603.2 1183,344.8M503,364.8 1183,623.2M503,623.2 1183,364.8" stroke="#97b5f1" stroke-width="0.82" fill="none" opacity=".45"/>
+</g>
+<path d="M623 54h10M628 49v10" stroke="#7799d4" stroke-width="1.2" fill="none" />
+<path d="M1050 54h10M1055 49v10" stroke="#7799d4" stroke-width="1.2" fill="none" />
+<path d="M623 294h10M628 289v10" stroke="#7799d4" stroke-width="1.2" fill="none" />
+<path d="M1050 294h10M1055 289v10" stroke="#7799d4" stroke-width="1.2" fill="none" />
+<ellipse cx="843" cy="258" rx="213" ry="71" fill="url(#monitor-zh-shadow)"/>
+<g transform="translate(840 250) scale(1 .84)" >
+<path d="M-182,0 0,69.16 0,58.16 -182,-11Z" stroke="#446edc" stroke-width="1.06" fill="url(#monitor-zh-cap)" />
+<path d="M0,69.16 182,0 182,-11 0,58.16Z" stroke="#446edc" stroke-width="1.06" fill="url(#monitor-zh-high)" />
+<path d="M-182,-11 0,-80.16 182,-11 0,58.16Z" stroke="#446edc" stroke-width="1.06" fill="url(#monitor-zh-cap)" />
+<path d="M-182,-11 0,58.16" stroke="#fff" stroke-width="0.96" fill="none" />
+</g>
+<g transform="translate(840 197) scale(1 .84)" >
+<path d="M-182,26 0,95.16 0,77.16 -182,8Z" stroke="#446edc" stroke-width="1.06" fill="url(#monitor-zh-sky)" />
+<path d="M-166.83,31.76 -166.83,13.76M-151.67,37.53 -151.67,19.53M-136.5,43.29 -136.5,25.29M-121.33,49.05 -121.33,31.05M-106.17,54.82 -106.17,36.82M-91,60.58 -91,42.58M-75.83,66.34 -75.83,48.34M-60.67,72.11 -60.67,54.11M-45.5,77.87 -45.5,59.87M-30.33,83.63 -30.33,65.63M-15.17,89.4 -15.17,71.4" stroke="#194bea" stroke-width="0.79" fill="none" opacity="0.38"/>
+<path d="M0,95.16 182,26 182,8 0,77.16Z" stroke="#446edc" stroke-width="1.06" fill="url(#monitor-zh-shade)" />
+<path d="M15.17,89.4 15.17,71.4M30.33,83.63 30.33,65.63M45.5,77.87 45.5,59.87M60.67,72.11 60.67,54.11M75.83,66.34 75.83,48.34M91,60.58 91,42.58M106.17,54.82 106.17,36.82M121.33,49.05 121.33,31.05M136.5,43.29 136.5,25.29M151.67,37.53 151.67,19.53M166.83,31.76 166.83,13.76" stroke="#eef5ff" stroke-width="0.79" fill="none" opacity="0.47"/>
+<path d="M-182,8 0,-61.16 182,8 0,77.16Z" stroke="#446edc" stroke-width="1.06" fill="url(#monitor-zh-wash)" />
+<path d="M-166.83,2.24 15.17,71.4M-151.67,-3.53 30.33,65.63M-136.5,-9.29 45.5,59.87M-121.33,-15.05 60.67,54.11M-106.17,-20.82 75.83,48.34M-91,-26.58 91,42.58M-75.83,-32.34 106.17,36.82M-60.67,-38.11 121.33,31.05M-45.5,-43.87 136.5,25.29M-30.33,-49.63 151.67,19.53M-15.17,-55.4 166.83,13.76M-166.83,13.76 15.17,-55.4M-151.67,19.53 30.33,-49.63M-136.5,25.29 45.5,-43.87M-121.33,31.05 60.67,-38.11M-106.17,36.82 75.83,-32.34M-91,42.58 91,-26.58M-75.83,48.34 106.17,-20.82M-60.67,54.11 121.33,-15.05M-45.5,59.87 136.5,-9.29M-30.33,65.63 151.67,-3.53M-15.17,71.4 166.83,2.24" stroke="#446edc" stroke-width="0.83" fill="none" opacity="0.57"/>
+<path d="M-182,8 0,77.16" stroke="#fff" stroke-width="0.96" fill="none" />
+</g>
+<path d="M658,210 658,241" stroke="#446edc" stroke-width="1.1" fill="none" stroke-dasharray="3 4"/>
+<path d="M1022,210 1022,241" stroke="#446edc" stroke-width="1.1" fill="none" stroke-dasharray="3 4"/>
+<path d="M840,273 840,304" stroke="#446edc" stroke-width="1.1" fill="none" stroke-dasharray="3 4"/>
+<path d="M703,219 720,225.46 720,183.46 703,177Z" stroke="#446edc" stroke-width="1.06" fill="url(#monitor-zh-wash)" />
+<path d="M720,225.46 737,219 737,177 720,183.46Z" stroke="#446edc" stroke-width="1.06" fill="url(#monitor-zh-sky)" />
+<path d="M703,177 720,170.54 737,177 720,183.46Z" stroke="#446edc" stroke-width="1.06" fill="url(#monitor-zh-cap)" />
+<path d="M703,177 720,183.46" stroke="#fff" stroke-width="0.96" fill="none" />
+<path d="M720,226 720,184" stroke="#446edc" stroke-width="1" fill="none" />
+<path d="M743,214 760,220.46 760,145.46 743,139Z" stroke="#446edc" stroke-width="1.06" fill="url(#monitor-zh-wash)" />
+<path d="M760,220.46 777,214 777,139 760,145.46Z" stroke="#446edc" stroke-width="1.06" fill="url(#monitor-zh-sky)" />
+<path d="M743,139 760,132.54 777,139 760,145.46Z" stroke="#446edc" stroke-width="1.06" fill="url(#monitor-zh-cap)" />
+<path d="M743,139 760,145.46" stroke="#fff" stroke-width="0.96" fill="none" />
+<path d="M760,221 760,146" stroke="#446edc" stroke-width="1" fill="none" />
+<path d="M783,209 800,215.46 800,156.46 783,150Z" stroke="#446edc" stroke-width="1.06" fill="url(#monitor-zh-wash)" />
+<path d="M800,215.46 817,209 817,150 800,156.46Z" stroke="#446edc" stroke-width="1.06" fill="url(#monitor-zh-sky)" />
+<path d="M783,150 800,143.54 817,150 800,156.46Z" stroke="#446edc" stroke-width="1.06" fill="url(#monitor-zh-cap)" />
+<path d="M783,150 800,156.46" stroke="#fff" stroke-width="0.96" fill="none" />
+<path d="M800,216 800,157" stroke="#446edc" stroke-width="1" fill="none" />
+<path d="M823,204 840,210.46 840,104.46 823,98Z" stroke="#446edc" stroke-width="1.06" fill="url(#monitor-zh-high)" />
+<path d="M840,210.46 857,204 857,98 840,104.46Z" stroke="#446edc" stroke-width="1.06" fill="url(#monitor-zh-shade)" />
+<path d="M823,98 840,91.54 857,98 840,104.46Z" stroke="#446edc" stroke-width="1.06" fill="url(#monitor-zh-sky)" />
+<path d="M823,98 840,104.46" stroke="#fff" stroke-width="0.96" fill="none" />
+<path d="M863,199 880,205.46 880,80.46 863,74Z" stroke="#446edc" stroke-width="1.06" fill="url(#monitor-zh-high)" />
+<path d="M880,205.46 897,199 897,74 880,80.46Z" stroke="#446edc" stroke-width="1.06" fill="url(#monitor-zh-shade)" />
+<path d="M863,74 880,67.54 897,74 880,80.46Z" stroke="#446edc" stroke-width="1.06" fill="url(#monitor-zh-sky)" />
+<path d="M863,74 880,80.46" stroke="#fff" stroke-width="0.96" fill="none" />
+<path d="M903,194 920,200.46 920,104.46 903,98Z" stroke="#446edc" stroke-width="1.06" fill="url(#monitor-zh-high)" />
+<path d="M920,200.46 937,194 937,98 920,104.46Z" stroke="#446edc" stroke-width="1.06" fill="url(#monitor-zh-shade)" />
+<path d="M903,98 920,91.54 937,98 920,104.46Z" stroke="#446edc" stroke-width="1.06" fill="url(#monitor-zh-sky)" />
+<path d="M903,98 920,104.46" stroke="#fff" stroke-width="0.96" fill="none" />
+<path d="M943,189 960,195.46 960,54.46 943,48Z" stroke="#446edc" stroke-width="1.06" fill="url(#monitor-zh-high)" />
+<path d="M960,195.46 977,189 977,48 960,54.46Z" stroke="#446edc" stroke-width="1.06" fill="url(#monitor-zh-shade)" />
+<path d="M943,48 960,41.54 977,48 960,54.46Z" stroke="#446edc" stroke-width="1.06" fill="url(#monitor-zh-sky)" />
+<path d="M943,48 960,54.46" stroke="#fff" stroke-width="0.96" fill="none" />
+<path d="M720,144 760,111 800,120 840,72 880,46 920,62 960,24" stroke="white" stroke-width="6" fill="none" />
+<path d="M720,144 760,111 800,120 840,72 880,46 920,62 960,24" stroke="#194bea" stroke-width="2.2" fill="none" />
+<circle cx="720" cy="144" r="5" fill="#fff" stroke="#194bea" stroke-width="2"/>
+<circle cx="760" cy="111" r="5" fill="#fff" stroke="#194bea" stroke-width="2"/>
+<circle cx="800" cy="120" r="5" fill="#fff" stroke="#194bea" stroke-width="2"/>
+<circle cx="840" cy="72" r="5" fill="#fff" stroke="#194bea" stroke-width="2"/>
+<circle cx="880" cy="46" r="5" fill="#fff" stroke="#194bea" stroke-width="2"/>
+<circle cx="920" cy="62" r="5" fill="#fff" stroke="#194bea" stroke-width="2"/>
+<circle cx="960" cy="24" r="5" fill="#fff" stroke="#194bea" stroke-width="2"/>
+</g>
+<g transform="translate(50 51) scale(1.02)" >
+<path d="M20 2 29 17 20 21 11 17ZM9.5 19.5 20 24l10.5-4.5 3.3 5.4L20 31 6.2 24.9ZM4.8 27.5 20 34l15.2-6.5 3.2 5.1L20 40 1.6 32.6Z" stroke="none" stroke-width="0" fill="#194bea" />
+</g>
+<text x="101" y="84" class="copy" font-size="31" font-weight="700" fill="#11182b" text-anchor="start" letter-spacing="-1.1">Pyramid Monitor</text>
+<text x="51" y="189" class="copy" font-size="66" font-weight="700" fill="#11182b" text-anchor="start" letter-spacing="-1.4">多个工作树，</text>
+<text x="50" y="266" class="display" font-size="67" font-weight="600" fill="#194bea" text-anchor="start" letter-spacing="-2.1">一处看进展。</text>
+</svg>
