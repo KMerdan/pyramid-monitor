@@ -58,13 +58,16 @@ source options. Every listed grant must support the selected sources.
 "$bin/monitorctl" start
 ```
 
-Choose an installed, trusted Pyramid Task 5.3.0 runtime, an absolute Python
+Choose an installed, trusted Pyramid Task 5.3.0 or 5.4.0 runtime, an absolute Python
 executable and its private checkpoint base outside the worktrees. Add
 `-receipts` only to authorize usage evidence. To read counters for an
 explicitly approved account, add `-codex-home "$APPROVED_ACCOUNT_HOME"`.
 The latter works on its own. Installation and removal never change user
 hooks, other jobs, applications or a repository. A missing collector can
-leave data stale or unavailable.
+leave data stale or unavailable. Every activation needs a first reading of
+the first grant. If a Pyramid Task change was cut short in that project, run
+its `validate` before `start`, `restart` or `update`. It finishes the change
+or names the command that does. Monitor never does this itself.
 
 ## Operate the service
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -20,9 +21,12 @@ import (
 // Derive the hand-calculated protocol fixture from real store publications.
 type testSource struct {
 	details *insights.Details
+	flags   map[string]bool
+	stale   atomic.Bool
 	active  atomic.Int32
 	mu      sync.Mutex
 	gate    chan struct{}
+	late    func() // runs once after a result is ready
 	hints   chan chan struct{}
 }
 
@@ -35,9 +39,12 @@ func (s *testSource) block() <-chan struct{} {
 
 func (s *testSource) Snapshot(ctx context.Context, r *store.Registration) (Snapshot, error) {
 	s.mu.Lock()
-	gate := s.gate
-	s.gate = nil
+	gate, late := s.gate, s.late
+	s.gate, s.late = nil, nil
 	s.mu.Unlock()
+	if late != nil {
+		defer late()
+	}
 	if gate != nil {
 		close(gate)
 		<-ctx.Done()
@@ -48,7 +55,11 @@ func (s *testSource) Snapshot(ctx context.Context, r *store.Registration) (Snaps
 		return Snapshot{}, err
 	}
 	count, zero, measured := uint64(view.Events), uint64(0), uint64(140)
-	return Snapshot{Insights: s.details, Cursor: view.Cursor, AsOf: time.Date(2026, 12, 27, 0, 0, int(count), 0, time.UTC), Freshness: "current", Metrics: map[string]Metric{
+	freshness := "current"
+	if s.stale.Load() {
+		freshness = "stale"
+	}
+	return Snapshot{Insights: s.details, Extensions: s.flags, Cursor: view.Cursor, AsOf: time.Date(2026, 12, 27, 0, 0, int(count), 0, time.UTC), Freshness: freshness, Metrics: map[string]Metric{
 		"implemented": {State: "known", Value: &count}, "failed": {State: "known", Value: &zero},
 		"measured_tokens": {State: "partial", Value: &measured, Reason: "incomplete"},
 		"coverage":        {State: "unavailable", Reason: "no_evidence"},
@@ -82,6 +93,7 @@ type fixture struct {
 	a, b      *store.Registration
 	src       *testSource
 	srv       *Server
+	every     time.Duration
 	stop      func()
 }
 
@@ -139,6 +151,9 @@ func (f *fixture) start(t *testing.T, regs ...*store.Registration) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	f.srv = New(f.home, f.registry, f.src)
+	if f.every > 0 {
+		f.srv.every = f.every
+	}
 	for _, r := range regs {
 		check(t, f.srv.Register(ctx, r))
 	}
@@ -159,6 +174,8 @@ func (f *fixture) start(t *testing.T, regs ...*store.Registration) {
 		_, err := safeSocket(path)
 		return err == nil && len(f.routes()) == len(regs)
 	})
+	f.srv.mu.Lock() // Serve holds it until the watchers run as well
+	defer f.srv.mu.Unlock()
 }
 
 func (f *fixture) routes() []route {
@@ -273,6 +290,45 @@ func TestNegotiatedSnapshotDetails(t *testing.T) {
 			t.Fatal("invalid details", data)
 		}
 		c.Close()
+	}
+}
+
+// Every released client accepts these flags and ignores unknown ones, also
+// beside a current reading. This side therefore has to rule that out.
+func TestRecoveryFlagNeedsStaleSnapshot(t *testing.T) {
+	f := newFixture(t)
+	f.src.flags = map[string]bool{RecoveryRequired: true}
+	f.start(t, f.a)
+	for _, minor := range []int{0, 1} {
+		c := f.dial(t)
+		rpc(t, c, "hello", map[string]any{"major": 1, "minor": minor})
+		f.src.stale.Store(false)
+		wantFault(t, rpc(t, c, "snapshot", map[string]any{"worktree_id": f.a.ID()}), internalError)
+		f.src.stale.Store(true)
+		reply := decode(rpc(t, c, "snapshot", map[string]any{"worktree_id": f.a.ID()})["result"])
+		if string(reply["extensions"]) != `{"core.recovery_required":true}` || reply.str("freshness") != "stale" || reply["insights"] != nil {
+			t.Fatalf("unexpected reply %s", reply)
+		}
+		c.Close()
+		if err := Consume(t.Context(), f.home, f.a.ID(), false, io.Discard); err != nil {
+			t.Fatal("existing client rejected the flag", err)
+		}
+	}
+	sample := func(freshness string, flags map[string]bool) Snapshot {
+		zero := uint64(0)
+		return Snapshot{Cursor: "c", AsOf: time.Unix(1, 0), Freshness: freshness, Metrics: map[string]Metric{"x": {State: "known", Value: &zero}}, Extensions: flags}
+	}
+	many := map[string]bool{}
+	for i := range 17 {
+		many[fmt.Sprint(i)] = true
+	}
+	for _, bad := range []Snapshot{sample("unknown", f.src.flags), sample("stale", many), sample("stale", map[string]bool{"/private": true})} {
+		if bad.valid() {
+			t.Fatalf("accepted %+v", bad)
+		}
+	}
+	if !sample("current", map[string]bool{RecoveryRequired: false, "other": true}).valid() {
+		t.Fatal("rejected an unrelated flag")
 	}
 }
 

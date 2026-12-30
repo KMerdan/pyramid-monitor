@@ -2,6 +2,7 @@ package pyramid
 
 import (
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -43,10 +44,12 @@ type event struct {
 	Context
 }
 
+const reselected = "plan.models-reselected"
+
 func (e event) evidence() (Evidence, bool) {
 	data := Evidence{Subject: e.Node}
 	switch e.Type {
-	case "plan.created", "plan.replanned", "plan.archived", "plan.restored", "plan.completed", "task.expanded", "task.amended", "assurance.baseline-assessed", "assurance.impact-updated":
+	case reselected, "plan.created", "plan.replanned", "plan.archived", "plan.restored", "plan.completed", "task.expanded", "task.amended", "assurance.baseline-assessed", "assurance.impact-updated":
 		data.Phase = "plan"
 	case "task.taken", "task.reclaimed-expired", "task.paused", "task.resumed", "task.reopened", "task.blocked", "task.at-risk", "task.clear", "task.release":
 		data.Phase = "execute"
@@ -58,34 +61,41 @@ func (e event) evidence() (Evidence, bool) {
 		data.Phase, data.Outcome = "audit", "failed"
 	case "audit.pending":
 		data.Phase, data.Outcome = "audit", "pending"
+	case "coverage.collected":
+		// A measurement decides nothing. Its present meaning comes from the
+		// runtime, not from this record.
+		data.Phase = "test"
 	default:
 		return Evidence{}, false
 	}
 	return data, true
 }
 
-func (r *Reader) events(ctx context.Context, p publication, observed time.Time) ([]Observation, error) {
+// events also returns the model selections that later ones replaced. Runs made
+// under them keep their own policy, so they stay attributable to this plan.
+func (r *Reader) events(ctx context.Context, p publication, observed time.Time) ([]Observation, []routingPolicy, error) {
 	dir := filepath.Join(r.config.Root, ".pyramid", "events")
 	f, _, err := open(dir, true)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	names, err := f.Readdirnames(maxEntries + 1)
 	f.Close()
 	if err != nil || len(names) == 0 {
-		return nil, ErrInvalid
+		return nil, nil, ErrInvalid
 	}
 	if len(names) > maxEntries {
-		return nil, ErrLimit
+		return nil, nil, ErrLimit
 	}
 	seen := make(map[int]bool)
 	// A nonempty publication with no attributable event kinds provides
 	// no usable history. Preserve nil so callers do not infer known zeroes.
 	var result []Observation
+	var earlier []routingPolicy
 	remaining := int64(maxBytes)
 	for _, name := range names {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if !strings.HasSuffix(name, ".json") {
 			continue
@@ -93,14 +103,14 @@ func (r *Reader) events(ctx context.Context, p publication, observed time.Time) 
 		var e event
 		raw, _, err := readFile(filepath.Join(dir, name), min(remaining, maxFile))
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		remaining -= int64(len(raw))
 		if err := decode(raw, &e); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if e.Schema != "pyramid-event-v1" || !key.MatchString(e.ID) || name != e.ID+".json" || (e.Node != "" && !key.MatchString(e.Node)) {
-			return nil, ErrInvalid
+			return nil, nil, ErrInvalid
 		}
 		// Pre-context events cannot be attributed safely to this publication.
 		if e.ContextID == "" && e.PlanID == "" && e.PlanRevision == 0 && e.GraphVersion < p.context.GraphVersion {
@@ -108,16 +118,31 @@ func (r *Reader) events(ctx context.Context, p publication, observed time.Time) 
 		}
 		if !e.Context.valid() || e.PlanID != p.plan || e.PlanRevision > p.context.PlanRevision || e.GraphVersion > p.context.GraphVersion ||
 			seen[e.GraphVersion] || (e.ID == p.event) != (e.GraphVersion == p.context.GraphVersion) || (e.ID == p.event && e.Context != p.context) {
-			return nil, ErrChanged
+			return nil, nil, ErrChanged
 		}
 		seen[e.GraphVersion] = true
 		data, ok := e.evidence()
 		if !ok {
 			continue
 		}
+		if e.Type == reselected {
+			var change struct {
+				Before struct {
+					Policy          string `json:"model_policy_sha256"`
+					Host            string
+					Roles, Resolved map[string]string
+				}
+			}
+			if json.Unmarshal(raw, &change) != nil {
+				return nil, nil, ErrInvalid
+			}
+			if b := change.Before; checkpointID.MatchString(b.Policy) {
+				earlier = append(earlier, routingPolicy{p.plan, b.Policy, b.Host, b.Roles, b.Resolved})
+			}
+		}
 		at, err := time.Parse(time.RFC3339Nano, e.At)
 		if err != nil || !strings.HasSuffix(e.At, "Z") {
-			return nil, ErrInvalid
+			return nil, nil, ErrInvalid
 		}
 		result = append(result, Observation{
 			Schema: "monitor-observation-v1", WorktreeID: r.config.WorktreeID, Source: "pyramid.core", ID: e.ID,
@@ -126,8 +151,8 @@ func (r *Reader) events(ctx context.Context, p publication, observed time.Time) 
 		})
 	}
 	if !seen[p.context.GraphVersion] {
-		return nil, ErrChanged
+		return nil, nil, ErrChanged
 	}
 	slices.SortFunc(result, func(a, b Observation) int { return a.Pyramid.GraphVersion - b.Pyramid.GraphVersion })
-	return result, nil
+	return result, earlier, nil
 }

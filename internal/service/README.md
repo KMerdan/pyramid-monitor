@@ -28,13 +28,19 @@ bin/monitord serve -grant "$id=$root" \
   -runtime "$PYRAMID_RUNTIME" -python "$PYTHON" -checkpoints "$PYRAMID_CHECKPOINT_DIR"
 ```
 
-Supply absolute paths to a trusted Pyramid Task 5.3.0 installation, its
+Supply absolute paths to a trusted Pyramid Task 5.3.0 or 5.4.0 installation, its
 interpreter and the private checkpoint base. Keep all three outside served
 worktrees. Every grant using this reader requires a Git checkout with pinned
 `.pyramid` metadata. Optional settings apply to the full list of grants.
 
 - Add `-receipts` to include supported local Pyramid usage evidence. Counts
   alone cannot identify a persona or phase.
+- Add `-activity DIR` to count the model requests that Pyramid Task recorded
+  for the registered plan. `DIR` is its private usage directory and covers all
+  projects of this user. Pyramid Task itself reads it without a write and
+  returns totals only, no request, cost or session. Without this option or
+  with a runtime that has no such report the counts stay unavailable. The
+  macOS service manager does not accept this option yet.
 - Supply [explicit local history paths](../../adapter/history/) to include
   ordinary Codex, Claude Code or OpenCode activity in snapshots and reports.
   These inputs also work without the runtime or request hook.
@@ -52,6 +58,52 @@ worktrees. Every grant using this reader requires a Git checkout with pinned
   A report pins the store cursor and reads the existing publication. A
   concurrent update invalidates that reading.
 
+### When a grant cannot be read
+
+A read never repairs, unlocks or creates anything in a project. The client
+gets `unavailable` until the first successful read. An ordinary refresh failure
+leaves a valid prior reading `stale` at its original time. If a required
+handoff or head event disappears during a snapshot and Core returns
+`retry/unavailable`, the service withdraws the prior reading. Restore the
+missing file in Core. The same grant stays unavailable until a complete
+read succeeds. The daemon logs the reason without a path.
+[Unfinished changes](../../adapter/pyramid/README.md#unfinished-changes)
+explains the commands. Run them with the project's own Pyramid Task.
+
+```text
+monitord: grant 1f0c2a9e: interrupted Pyramid change, run Pyramid Task validate to finish the model change
+monitord: grant 1f0c2a9e: readable again
+```
+
+Without permission to read what a reading depends on, for example before macOS
+allows access to the folder, every snapshot, report and new subscription gets
+`unavailable` as well. No earlier reading and no flag is shown then, whatever
+else is wrong with the project, and existing subscriptions end. The grant
+stays. Once access returns, the same ID works again with the first complete
+new reading. A missing, moved or replaced root ends the grant instead. A
+damaged Git repository is like a denied one, and so is a Git that does not
+answer in time. Once that is repaired the same ID goes on.
+
+| No access to | Noticed |
+| --- | --- |
+| The checkout, its repository or a directory above them, the parts of `.git` that identify it, `.pyramid` or a directory directly in it | With the next request, without one within about five seconds |
+| A deeper directory, any directory of the source tree, a file that a read opens or this plan's checkpoints | With the next pass. One starts every five seconds and takes as long as a read. |
+| Any of these only for a moment while a read runs | At the end of that read. Its result is discarded, whatever it was, and another read follows at once. |
+
+The [reader](../../adapter/pyramid/README.md#denied-access) lists what a read
+depends on. Losing the runtime or the ledger of `-codex-home` leaves the last
+reading `stale`. Losing the directory of `-activity` only affects its counts.
+
+The service does not start while the checkout or `.git` of one of its grants is
+out of reach. The grants stay then as well. Start it again once access is back.
+The macOS agent does so by itself.
+
+An interrupted change also sets the optional flag
+[`core.recovery_required`](../../protocol/README.md#request-flow) on the stale
+reading. The [macOS agent](../../packaging/macos/) discards standard error. For
+a grant that it has never read, run Pyramid Task `validate` or stop the agent
+and start the same `serve` command in a terminal.
+
 ### Read a snapshot
 
 In another terminal set `id` to the printed ID. The CLI needs no desktop
@@ -68,6 +120,11 @@ An empty history has a known zero. Source freshness remains unknown. A
 `monitor.report` request computes interval activity through an inclusive UTC
 cutoff. Current status requires a native publication at or before that
 cutoff. The service never infers task status from event totals.
+
+Closing the sidebar ends its watch and leaves the daemon running. Avoid
+suspending the daemon while it holds a project's shared lock. Core writers
+can wait indefinitely if the process is stopped with SIGSTOP or Ctrl-Z.
+Resume it with SIGCONT or `fg` first. Keep `.pyramid/lock` in place.
 
 Stop the foreground daemon with SIGINT or SIGTERM. This preserves the
 registrations for a later explicit resume. With the daemon stopped, retire an

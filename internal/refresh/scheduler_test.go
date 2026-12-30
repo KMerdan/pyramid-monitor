@@ -7,11 +7,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/KMerdan/pyramid-monitor/adapter/pyramid"
 	"github.com/KMerdan/pyramid-monitor/internal/store"
 	"golang.org/x/sys/unix"
 )
@@ -271,6 +273,92 @@ func TestStaleRecoveryAndMeter(t *testing.T) {
 	wait(t, stale.Changed)
 	if got := get(t, h); got.Value != 3 || got.Stale || !got.StaleSince.IsZero() || reads.Load() != 5 {
 		t.Fatal("same source did not recover after failure")
+	}
+}
+
+// Only the source's own report of an unfinished change asks for a repair. The
+// flag follows the latest attempt and never survives a successful one.
+func TestRecoveryFollowsTheLatestFailure(t *testing.T) {
+	db, base := fixture(t)
+	reg := plain(t, db, filepath.Join(base, "project"))
+	var notes []string
+	s := pool[int](t, Config{Workers: 1, Interval: time.Hour, PollOnly: true, Notice: func(grant, reason string) {
+		if grant != reg.ID() {
+			t.Error("reported another grant")
+		}
+		notes = append(notes, reason)
+	}})
+	cut := fmt.Errorf("%w, private detail", pyramid.ErrRecovery)
+	var fail atomic.Pointer[error]
+	set := func(err error) { fail.Store(&err) }
+	set(cut)
+	reads := 0
+	h, err := s.Add(reg, Inputs{}, func(context.Context, Changes, *int) (int, error) {
+		reads++
+		return reads, *fail.Load()
+	})
+	must(t, err)
+	settled(t, s, 0)
+	if snap, err := h.Snapshot(t.Context()); !errors.Is(err, ErrUnavailable) || snap != (Snapshot[int]{}) {
+		t.Fatal("reported a repair without any reading to explain", err)
+	}
+	next := func(err error) Snapshot[int] {
+		t.Helper()
+		set(err)
+		put(t, filepath.Join(reg.Root(), "source"), fmt.Sprint(reads))
+		h.Hint()
+		settled(t, s, 0)
+		return get(t, h)
+	}
+	good := next(nil)
+	if good.Stale || good.Recovery {
+		t.Fatal("current reading asks for a repair")
+	}
+	var last Snapshot[int]
+	for i, step := range []struct {
+		err     error
+		want    bool
+		renewed bool
+	}{{pyramid.ErrBusy, false, true}, {cut, true, true}, {cut, true, false}, {pyramid.ErrUnlocked, false, true},
+		{pyramid.ErrScope, false, false}, {cut, true, true}, {errors.New("open /PRIVATE: denied"), false, true}, {cut, true, true}} {
+		prior := get(t, h)
+		last = next(step.err)
+		if !last.Stale || last.Recovery != step.want || last.Value != good.Value || last.CheckedAt != good.CheckedAt || (last.Cursor != prior.Cursor) != step.renewed {
+			t.Fatalf("step %d: %+v", i, last)
+		}
+		if i > 0 && last.StaleSince != prior.StaleSince {
+			t.Fatal("restarted the stale period")
+		}
+	}
+	if got := next(nil); got.Stale || got.Recovery || !got.StaleSince.IsZero() || got.Cursor == last.Cursor {
+		t.Fatal("kept the request after a successful read")
+	}
+	s.Close()
+	want := []string{pyramid.ErrRecovery.Error(), "", pyramid.ErrRecovery.Error(), pyramid.ErrUnlocked.Error(), pyramid.ErrRecovery.Error(), ""}
+	if !slices.Equal(notes, want) {
+		t.Fatalf("unexpected notices %q", notes)
+	}
+}
+
+func TestPassingFailuresStayQuiet(t *testing.T) {
+	db, base := fixture(t)
+	var notes []string
+	s := pool[int](t, Config{Interval: time.Hour, PollOnly: true, Notice: func(_, reason string) { notes = append(notes, reason) }})
+	h := &Binding[int]{s: s, reg: plain(t, db, filepath.Join(base, "project")), ctx: t.Context()}
+	for _, err := range []error{errMoved, pyramid.ErrBusy, pyramid.ErrChanged, pyramid.ErrInvalid, pyramid.ErrScope, context.DeadlineExceeded, nil} {
+		h.notice(err)
+	}
+	if len(notes) != 0 {
+		t.Fatalf("reported an ordinary commit: %q", notes)
+	}
+	h.notice(pyramid.ErrBusy)
+	h.failing = time.Now().Add(-noticeDelay)
+	h.notice(pyramid.ErrBusy)
+	h.notice(errMoved)
+	h.notice(&os.PathError{Op: "open", Path: "/PRIVATE", Err: os.ErrPermission})
+	h.notice(nil)
+	if want := []string{pyramid.ErrBusy.Error(), errMoved.Error(), "local source cannot be read", ""}; !slices.Equal(notes, want) {
+		t.Fatalf("unexpected notices %q", notes)
 	}
 }
 

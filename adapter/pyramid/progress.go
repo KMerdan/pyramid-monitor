@@ -16,8 +16,10 @@ func revisionOf(p publication) GitRevision {
 	return GitRevision{BranchKey: hex.EncodeToString(h[:]), Commit: p.commit}
 }
 
+// Gates and Passed are totals. The list of recorded gates can be shorter.
 type Progress struct {
 	Primary, Executable, Implemented, Verified, WithCriteria uint64
+	Gates, Passed                                            uint64
 }
 
 type rawProgress struct {
@@ -25,7 +27,7 @@ type rawProgress struct {
 	Passed                                            *uint64 `json:"passed_gates"`
 }
 
-func (s *rawProgress) validated(gates []Gate) *Progress {
+func (s *rawProgress) validated(gates []Gate, omitted map[string]*uint64) *Progress {
 	if s == nil || s.Primary == nil || s.Executable == nil || s.Implemented == nil || s.Verified == nil || s.Gates == nil || s.Passed == nil {
 		return nil
 	}
@@ -36,10 +38,22 @@ func (s *rawProgress) validated(gates []Gate) *Progress {
 		}
 	}
 	if *s.Primary > 20000 || *s.Verified > *s.Primary || *s.Executable > *s.Primary || *s.Implemented > *s.Executable ||
-		*s.Gates != uint64(len(gates)) || *s.Gates > *s.Executable || *s.Passed != passed {
+		*s.Gates > *s.Executable || *s.Passed > *s.Gates {
 		return nil
 	}
-	return &Progress{Primary: *s.Primary, Executable: *s.Executable, Implemented: *s.Implemented, Verified: *s.Verified}
+	listed := uint64(len(gates))
+	if more, short := omitted["gates"]; short {
+		if more != nil {
+			listed += *more
+		} else {
+			listed = max(listed, *s.Gates)
+		}
+		passed = max(passed, *s.Passed)
+	}
+	if *s.Gates != listed || *s.Passed != passed {
+		return nil
+	}
+	return &Progress{Primary: *s.Primary, Executable: *s.Executable, Implemented: *s.Implemented, Verified: *s.Verified, Gates: *s.Gates, Passed: *s.Passed}
 }
 
 // Only the presence of criteria is projected. The runtime owns acceptance,

@@ -18,7 +18,7 @@ import (
 const usage = `usage: monitord check
        monitord register -root ABSOLUTE_ROOT [-metadata NAME] [-plain]
        monitord serve -grant ID=ABSOLUTE_ROOT [-grant ID=ABSOLUTE_ROOT ...] [-revoke-on-hup]
-                      [-runtime DIR -python FILE -checkpoints DIR [-receipts]] [-codex-home DIR]
+                      [-runtime DIR -python FILE -checkpoints DIR [-receipts] [-activity DIR]] [-codex-home DIR]
            [-codex-sessions DIR] [-claude-projects DIR] [-opencode-db FILE]
        monitord preflight -grant ID=ABSOLUTE_ROOT [-grant ID=ABSOLUTE_ROOT ...]
        monitord revoke -worktree ID
@@ -54,6 +54,9 @@ func run(args []string, stdout io.Writer) error {
 	if args[0] == "serve" {
 		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer cancel()
+		// A notice to a closed terminal must not end the service. Unlike an
+		// ignored signal this is not passed on to child processes.
+		signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
 		return live(ctx, args, stdout)
 	}
 	if args[0] != "check" {

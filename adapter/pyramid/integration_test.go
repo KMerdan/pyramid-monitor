@@ -60,9 +60,11 @@ func TestReleasedCLI(t *testing.T) {
 			if active.Progress == nil || active.Progress.Primary == 0 || active.Progress.Executable == 0 || active.Progress.Implemented != 0 || active.Progress.WithCriteria > active.Progress.Executable || active.Revision.Commit == "" || active.Revision.BranchKey == "" {
 				t.Fatal("incomplete delivery evidence")
 			}
-			if active.Current.Holds == nil || len(active.Current.Holds) != 0 || active.Current.Outcome == "" || active.Lifecycle != "active" || active.VerificationMode != example.mode || active.Context.GraphVersion != 1 ||
+			// The atomic reply has no list of holds. Never call that an empty one.
+			if (active.Current.Holds == nil) != r.snapshot || len(active.Current.Holds) != 0 || active.Current.Outcome == "" || active.Lifecycle != "active" || active.VerificationMode != example.mode || active.Context.GraphVersion != 1 ||
 				!slices.Equal(active.Current.Ready, []string{"RESEARCH-101"}) || !slices.Equal(active.Current.Serial, active.Current.Ready) ||
-				active.Current.CoverageGate != "unconfirmed" || len(active.Observations) != 1 || active.Observations[0].Type != "pyramid.plan.created" {
+				active.Atomic != r.snapshot || (active.Coverage == nil) == r.snapshot || active.Coverage != nil && active.Coverage.Required != "unspecified" ||
+				len(active.Observations) != 1 || active.Observations[0].Type != "pyramid.plan.created" {
 				t.Fatal("active projection differs from example")
 			}
 			var nativeStatus struct {
@@ -83,7 +85,7 @@ func TestReleasedCLI(t *testing.T) {
 				if !slices.Equal(blocked.Current.Holds, []string{"RESEARCH-101"}) || !slices.Contains(blocked.Current.Blocked, "RESEARCH-101") || len(blocked.Continuations) != 1 || blocked.Continuations[0].Execution != "working" {
 					t.Fatal("blocked execution lost its continuation")
 				}
-				t.Logf("5.3.0 active/blocked: %d CLI queries, %d Git reads including bind, unchanged inventories", len(log.calls), log.git)
+				t.Logf("%s active/blocked: %d CLI queries, %d Git reads including bind, unchanged inventories", r.bound.release, len(log.calls), log.git)
 				return
 			}
 			fixtureCLI(t, cfg, "archive", "--actor", "planner", "--reason", "synthetic")
@@ -124,7 +126,7 @@ func TestReleasedCLI(t *testing.T) {
 			if paused.Context != changed.Context || !slices.Equal(paused.Continuations, changed.Continuations) {
 				t.Fatal("source comparison incorrectly confirmed")
 			}
-			t.Logf("5.3.0 active/archive/restore/working/checkpoint/pause/edit: %d CLI queries, %d Git reads including bind, unchanged inventories", len(log.calls), log.git)
+			t.Logf("%s active/archive/restore/working/checkpoint/pause/edit: %d CLI queries, %d Git reads including bind, unchanged inventories", r.bound.release, len(log.calls), log.git)
 		})
 	}
 }

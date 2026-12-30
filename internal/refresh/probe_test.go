@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/KMerdan/pyramid-monitor/adapter/pyramid"
 	"github.com/KMerdan/pyramid-monitor/internal/store"
 )
 
@@ -96,6 +97,48 @@ func TestGitWithoutGraph(t *testing.T) {
 	}
 }
 
+// Core keeps one store of model requests for all projects, next to a usage
+// database that every command writes. Only the store concerns a reading, and
+// no reading may depend on it being there or readable.
+func TestActivityStore(t *testing.T) {
+	db, base := fixture(t)
+	reg := plain(t, db, filepath.Join(base, "project"))
+	dir := filepath.Join(base, "usage")
+	file := filepath.Join(dir, "model-activity.sqlite3")
+	s := pool[Changes](t, Config{PollOnly: true, Interval: time.Hour})
+	var calls atomic.Int32
+	h, err := s.Add(reg, Inputs{ActivityDir: dir}, func(_ context.Context, c Changes, _ *Changes) (Changes, error) { calls.Add(1); return c, nil })
+	must(t, err)
+	snap := get(t, h)
+	if !snap.Value.Activity {
+		t.Fatal("first reading left it out")
+	}
+	for _, step := range []struct {
+		name string
+		do   func()
+		read bool
+	}{
+		{"unrelated", func() { put(t, filepath.Join(dir, "usage.sqlite3"), "one") }, false},
+		{"unrelated again", func() { put(t, filepath.Join(dir, "usage.sqlite3"), "two") }, false},
+		{"created", func() { put(t, file, "one") }, true},
+		{"written", func() { put(t, file, "two") }, true},
+		{"idle", func() {}, false},
+		{"journal", func() { put(t, file+"-journal", "") }, true},
+		{"log", func() { put(t, file+"-wal", "") }, true},
+		{"unreadable", func() { must(t, os.Chmod(file, 0)) }, true},
+		{"gone", func() { must(t, os.RemoveAll(dir)) }, true},
+	} {
+		before := calls.Load()
+		step.do()
+		h.Hint()
+		settled(t, s, 0)
+		next := get(t, h)
+		if next.Stale || step.read != (calls.Load() > before) || step.read && next.Value != (Changes{Activity: true}) {
+			t.Fatalf("%s: %+v after %d reads", step.name, next.Value, calls.Load()-before)
+		}
+	}
+}
+
 func TestScopeAndFirstFailure(t *testing.T) {
 	db, base := fixture(t)
 	reg := plain(t, db, filepath.Join(base, "project"))
@@ -111,8 +154,10 @@ func TestScopeAndFirstFailure(t *testing.T) {
 		return 1, nil
 	}
 	for _, path := range []string{"relative", base, filepath.Join(reg.Root(), "ledger")} {
-		if _, err := s.Add(reg, Inputs{MeterDir: path}, read); !errors.Is(err, store.ErrScope) {
-			t.Fatal("unsafe meter configuration accepted")
+		for _, in := range []Inputs{{MeterDir: path}, {ActivityDir: path}} {
+			if _, err := s.Add(reg, in, read); !errors.Is(err, store.ErrScope) {
+				t.Fatal("unsafe meter configuration accepted")
+			}
 		}
 	}
 	external := filepath.Join(base, "other")
@@ -153,6 +198,43 @@ func TestDeadlineDoesNotStrandQueue(t *testing.T) {
 	must(t, err)
 	if _, err := blocked.Snapshot(t.Context()); !errors.Is(err, ErrUnavailable) || get(t, ready).Value != 1 {
 		t.Fatal("timed out result published or queue stalled")
+	}
+}
+
+// The adapter notices the other plan first. The earlier reading must not stay
+// behind as an old one of the plan that is there now.
+func TestPlanRotatedWhileReading(t *testing.T) {
+	db, base := fixture(t)
+	reg := plain(t, db, filepath.Join(base, "project"))
+	publish := func(created string) {
+		put(t, filepath.Join(reg.Root(), ".pyramid", "project.json"), `{"schema":"pyramid-project-v1","format_version":3,"plan_id":"same","created_at":"`+created+`"}`)
+	}
+	publish("a")
+	s := pool[string](t, Config{Interval: time.Hour, PollOnly: true})
+	next := ""
+	h, err := s.Add(reg, Inputs{CheckpointDir: filepath.Join(base, "checkpoints")}, func(context.Context, Changes, *string) (string, error) {
+		if next != "" {
+			publish(next)
+			return "", pyramid.ErrChanged
+		}
+		return "first", nil
+	})
+	must(t, err)
+	// The same plan published something. Its reading is old but still its own.
+	first := get(t, h)
+	put(t, filepath.Join(reg.Root(), "source"), "edited")
+	next = "a"
+	h.Hint()
+	settled(t, s, 0)
+	if got := get(t, h); !got.Stale || got.Value != "first" || got.CheckedAt != first.CheckedAt {
+		t.Fatalf("lost the plan's own reading %+v", got)
+	}
+	put(t, filepath.Join(reg.Root(), "source"), "edited again")
+	next = "b"
+	h.Hint()
+	settled(t, s, 0)
+	if got, err := h.Snapshot(t.Context()); !errors.Is(err, ErrUnavailable) || got.Value != "" {
+		t.Fatalf("kept the earlier plan's reading %+v %v", got, err)
 	}
 }
 

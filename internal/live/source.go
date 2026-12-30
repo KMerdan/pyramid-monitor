@@ -26,6 +26,11 @@ type Options struct {
 	History                                 []history.Source
 	Runtime, Python, CheckpointDir, Account string
 	Receipts                                bool
+	// Activity is Core's private usage directory. It holds counts of model
+	// requests for every project, and Core returns those of one plan.
+	Activity string
+	// Notice explains lasting read failures. See refresh.Config.
+	Notice func(grant, reason string)
 }
 type sample struct {
 	history       *history.View
@@ -39,17 +44,25 @@ type sample struct {
 	observed      time.Time
 	historyCursor string
 }
+
+// LacksBaseline tells the scheduler that Core did not find the commit that the
+// coverage of changed lines starts from.
+func (v sample) LacksBaseline() bool {
+	c := v.native.Coverage
+	return c != nil && c.Reason == "baseline_unavailable"
+}
+
 type source struct {
 	ctx      context.Context
 	bindings map[*store.Registration]*refresh.Binding[sample]
 }
 
 func Open(parent context.Context, regs []*store.Registration, opts Options) (service.Source, func(), error) {
-	return start(parent, regs, opts, refresh.Config{})
+	return start(parent, regs, opts, refresh.Config{Notice: opts.Notice})
 }
 func start(parent context.Context, regs []*store.Registration, opts Options, cfg refresh.Config) (service.Source, func(), error) {
 	native := opts.Runtime != ""
-	if len(regs) == 0 || native != (opts.Python != "") || native != (opts.CheckpointDir != "") || !native && (opts.Receipts || opts.Account == "" && len(opts.History) == 0) {
+	if len(regs) == 0 || native != (opts.Python != "") || native != (opts.CheckpointDir != "") || !native && (opts.Receipts || opts.Activity != "" || opts.Account == "" && len(opts.History) == 0) {
 		return nil, nil, errors.New("choose a complete trusted runtime or an approved local counter scope")
 	}
 	var catalog *history.Collector
@@ -79,7 +92,7 @@ func start(parent context.Context, regs []*store.Registration, opts Options, cfg
 			stop()
 			return nil, nil, store.ErrScope
 		}
-		in := refresh.Inputs{Python: opts.Python, Runtime: opts.Runtime, CheckpointDir: opts.CheckpointDir}
+		in := refresh.Inputs{Python: opts.Python, Runtime: opts.Runtime, CheckpointDir: opts.CheckpointDir, ActivityDir: opts.Activity, Receipts: opts.Receipts}
 		// Probes and the read run serially on this binding. The scheduler
 		// rechecks the stamp before committing an immutable publication.
 		var scoped history.View
@@ -105,7 +118,8 @@ func start(parent context.Context, regs []*store.Registration, opts Options, cfg
 				return nil, nil, err
 			}
 		}
-		adapter := pyramid.Config{WorktreeID: reg.ID(), Root: reg.Root(), Python: opts.Python, Runtime: opts.Runtime, CheckpointDir: opts.CheckpointDir, CollectUsage: opts.Receipts}
+		adapter := pyramid.Config{WorktreeID: reg.ID(), Root: reg.Root(), Python: opts.Python, Runtime: opts.Runtime, CheckpointDir: opts.CheckpointDir,
+			ActivityDir: opts.Activity, CollectUsage: opts.Receipts}
 		read := func(ctx context.Context, changes refresh.Changes, prev *sample) (sample, error) {
 			var out sample
 			if prev != nil {
@@ -116,7 +130,10 @@ func start(parent context.Context, regs []*store.Registration, opts Options, cfg
 				if err != nil {
 					return sample{}, err
 				}
-				out.native, err = reader.Read(ctx, time.Now().UTC())
+				// An edit, a checkpoint or a model request leaves the
+				// published history alone. Read only what they can change.
+				unchanged := prev != nil && !changes.Publication && !changes.Events && !changes.Runtime
+				out.native, err = reader.Refresh(ctx, time.Now().UTC(), out.native, unchanged)
 				if err != nil {
 					return sample{}, err
 				}
@@ -242,10 +259,16 @@ func (s *source) Snapshot(ctx context.Context, r *store.Registration) (service.S
 		out.Freshness = "stale"
 		out.Insights = nil
 		out.Metrics = maps.Clone(out.Metrics)
-		for _, key := range []string{"current_proof", "released", "linked_revision", "coverage_bp"} {
+		// These hold for the sources at that time only. A requirement, an
+		// audit or a count is still a fact about the past.
+		for _, key := range []string{"current_proof", "released", "linked_revision", "coverage_bp", "covered_lines", "total_lines",
+			"evidence_bp", "proofs_current", "proofs_stale", "proofs_missing"} {
 			if _, ok := out.Metrics[key]; ok {
 				out.Metrics[key] = service.Metric{State: "unavailable", Reason: "incomplete"}
 			}
+		}
+		if snap.Recovery {
+			out.Extensions = map[string]bool{service.RecoveryRequired: true}
 		}
 	}
 	return out, nil
@@ -267,6 +290,12 @@ func (s *source) Subscribe(ctx context.Context, r *store.Registration, after str
 	}
 	ctx, cancel := context.WithCancel(s.ctx)
 	ch := make(chan struct{}, 1)
+	hint := func() {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
 	go func() {
 		defer close(ch)
 		for {
@@ -276,15 +305,15 @@ func (s *source) Subscribe(ctx context.Context, r *store.Registration, after str
 			case <-r.Done():
 				return
 			case <-snap.Changed:
+				if h.Withdrawn() {
+					hint() // now, since the next reading can take a while
+				}
 				next, err := h.Snapshot(ctx)
 				if err != nil {
 					return
 				}
 				snap = next
-				select {
-				case ch <- struct{}{}:
-				default:
-				}
+				hint()
 			}
 		}
 	}()

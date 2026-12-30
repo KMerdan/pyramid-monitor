@@ -2,15 +2,22 @@
 package refresh
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"sync"
 	"time"
 
+	"github.com/KMerdan/pyramid-monitor/adapter/pyramid"
 	"github.com/KMerdan/pyramid-monitor/internal/store"
+	"golang.org/x/sys/unix"
 )
 
 var ErrUnavailable = errors.New("no successful source read yet")
@@ -20,6 +27,10 @@ type Config struct {
 	Interval time.Duration // reconciliation interval even with working OS hints
 	Timeout  time.Duration // deadline for a probe, read and consistency check
 	PollOnly bool
+	// Notice receives a grant ID and fixed text when the lasting reason for
+	// its failed reads changes, and no text once they succeed again. It runs
+	// on a worker and must return promptly.
+	Notice func(grant, reason string)
 }
 
 // Snapshot is shared by all readers. Treat Value and everything reachable
@@ -30,7 +41,12 @@ type Snapshot[T any] struct {
 	CheckedAt  time.Time // last successful read
 	Stale      bool
 	StaleSince time.Time
-	Changed    <-chan struct{}
+	// Recovery is set only while the source itself says that a change was cut
+	// short. A busy, locked or denied source needs no repair and never sets it.
+	Recovery bool
+	Changed  <-chan struct{}
+
+	denials uint64 // of the registration, before anything was read
 }
 
 type Stats struct {
@@ -63,9 +79,49 @@ type Binding[T any] struct {
 	current                  Snapshot[T]
 	changed                  chan struct{}
 
-	// A single worker owns the source revision, the listener owns OS handles.
+	// A single worker owns the source revision, the denials known at the start
+	// of its read and the reported failure. The listener owns OS handles.
 	revision revision
+	places   notes    // at the last probe
+	closed   []string // objects that the last accepted read could not open
+	doubt    doubt
+	denials  uint64
+	failing  time.Time
+	noticed  string
 	targets  chan watchRequest
+}
+
+// doubt counts the answers in a row that were kept back although nobody can
+// tell whether anything was wrong with them, and names what the last of them
+// had read.
+type doubt struct {
+	count    int
+	revision revision
+	at       time.Time
+	err      error
+}
+
+// hasty is how many of them are asked for again at once.
+const hasty = 2
+
+// hold keeps an answer back. The reasons share one count, so that the project
+// cannot keep Core busy by giving a new one each time.
+func (h *Binding[T]) hold(read revision, err error) error {
+	h.doubt = doubt{h.doubt.count + 1, read, time.Now(), err}
+	if h.doubt.count > hasty {
+		return err
+	}
+	return fmt.Errorf("%w, %w", errMoved, err)
+}
+
+// held returns the reason not to ask Core again yet. There is nothing new to
+// read, or the project changes so much that Core cannot read it.
+func (h *Binding[T]) held(now revision) error {
+	d := h.doubt
+	if d.count > hasty && time.Since(d.at) < h.s.cfg.Interval/2 && (d.revision == now || d.err == pyramid.ErrUnsure) {
+		return d.err
+	}
+	return nil
 }
 
 // New creates one worker pool for the service owner. Close it on shutdown.
@@ -168,10 +224,16 @@ func (s *Scheduler[T]) worker() {
 		h.queued, h.running = false, true
 		s.stats.Running++
 		s.stats.PeakRunning = max(s.stats.PeakRunning, s.stats.Running)
+		h.denials = h.reg.Denials() // first, so that a later one voids this read
+		h.dropVoid()
 		last := h.current
 		s.mu.Unlock()
 
 		result, err := h.poll(last)
+		if errors.Is(err, pyramid.ErrAccess) {
+			err = store.ErrAccess
+		}
+		h.notice(err)
 
 		s.mu.Lock()
 		s.stats.Running--
@@ -195,7 +257,33 @@ func (s *Scheduler[T]) worker() {
 	}
 }
 
-var errMoved = errors.New("source changed during refresh")
+var (
+	errMoved = errors.New("source changed during refresh")
+	// Access was denied while the read ran, even if only for a moment. Its
+	// replies may be from before that.
+	errLate = fmt.Errorf("%w, %w", errMoved, store.ErrAccess)
+	// Core did not find a commit, and that need not be true.
+	errDoubt = errors.New("coverage baseline not confirmed")
+)
+
+// withdraw takes the last reading back from every client. Call it with s.mu.
+func (h *Binding[T]) withdraw() {
+	if h.ctx.Err() == nil && !h.current.CheckedAt.IsZero() {
+		h.current = Snapshot[T]{}
+		close(h.changed)
+		h.changed = make(chan struct{})
+	}
+}
+
+// dropVoid withdraws a reading from before the latest denial, whoever met it
+// and however short it was. Call it with s.mu.
+func (h *Binding[T]) dropVoid() bool {
+	void := !h.current.CheckedAt.IsZero() && h.current.denials != h.reg.Denials()
+	if void {
+		h.withdraw()
+	}
+	return void
+}
 
 // The plan can rotate in place without changing the registered directory.
 // Remove the previous plan as soon as its replacement is observed, even if
@@ -206,18 +294,14 @@ func (h *Binding[T]) withdrawPriorPlan(seen revision) bool {
 	}
 	h.s.mu.Lock()
 	defer h.s.mu.Unlock()
-	if h.ctx.Err() == nil && !h.current.CheckedAt.IsZero() {
-		h.current = Snapshot[T]{}
-		close(h.changed)
-		h.changed = make(chan struct{})
-	}
+	h.withdraw()
 	return true
 }
 
 func (h *Binding[T]) poll(last Snapshot[T]) (*T, error) {
 	ctx, cancel := context.WithTimeout(h.ctx, h.s.cfg.Timeout)
 	defer cancel()
-	before, targets, err := h.probe(ctx)
+	before, seen, err := h.probe(ctx)
 	if h.withdrawPriorPlan(before) {
 		last = Snapshot[T]{}
 	}
@@ -225,7 +309,7 @@ func (h *Binding[T]) poll(last Snapshot[T]) (*T, error) {
 		return nil, err
 	}
 	if !h.s.cfg.PollOnly {
-		update := watchRequest{targets, make(chan struct{})}
+		update := watchRequest{seen.targets, make(chan struct{})}
 		select {
 		case h.targets <- update:
 		case <-ctx.Done():
@@ -237,8 +321,17 @@ func (h *Binding[T]) poll(last Snapshot[T]) (*T, error) {
 			return nil, ctx.Err()
 		}
 	}
+	if err := h.held(before); err != nil {
+		return nil, err
+	}
 	first := last.CheckedAt.IsZero()
 	changed := before.changes(h.revision, first, h.inputs)
+	// The last answer can lack what Git could not open or find then. Nothing
+	// else tells that it is there now.
+	objects := filepath.Join(before.Repository(), "objects")
+	changed.Git = changed.Git || h.places.touched(seen.places, nil) || slices.ContainsFunc(h.closed, func(path string) bool { return !denied(path) }) ||
+		lacks(&last.Value) && !maps.Equal(h.places.within(objects), seen.places.within(objects))
+	h.places = seen.places
 	var prev *T
 	if !first {
 		prev = &last.Value
@@ -252,45 +345,115 @@ func (h *Binding[T]) poll(last Snapshot[T]) (*T, error) {
 			changed.History = h.inputs.ProbeHistory != nil
 		}
 	}
+	single, opened := notes{}, notes{}
+	if changed.Pyramid() {
+		single.look(before.Objects()...)
+	}
 	value, err := h.read(ctx, changed, prev)
-	if err != nil {
-		return nil, err
+	if voids(err) {
+		h.reg.Deny() // at once, since another look takes its time
 	}
-	after, _, err := h.probe(ctx)
+	// Look again whatever came out. Another plan may have taken the place
+	// meanwhile, and the earlier one must go now, not with the next poll. A
+	// failure, and even an answer, can also stem from a denial that is over.
+	after, again, late := h.probe(ctx)
 	h.withdrawPriorPlan(after)
-	if err != nil {
+	switch {
+	case voids(late):
+		return nil, late
+	case late != nil: // so the probe stopped somewhere on its way
+		again.places, again.trees, opened = seen.places.again(), seen.trees.again(), single.again()
+	case changed.Pyramid():
+		opened.look(after.Objects()...)
+	}
+	unsure := errors.Is(err, pyramid.ErrUnsure)
+	if h.lost(before, seen, again) || single.touched(opened, nil) || voids(err) && !unsure && late == nil && before != after {
+		return nil, errLate
+	}
+	if unsure {
+		return nil, h.hold(before, pyramid.ErrUnsure)
+	}
+	if err = cmp.Or(err, late); err != nil {
 		return nil, err
 	}
-	if before != after {
+	// A file of the repository that was written meanwhile can hide a denial,
+	// just as one of the project. Packs grow as long as a fetch runs, and only
+	// an answer that lacks a commit can come from those. See below.
+	if before != after || seen.activity.touched(again.activity, nil) || changed.Pyramid() && seen.places.rewritten(again.places, objects) {
 		return nil, errMoved
 	}
-	if err := h.reg.Check(ctx); err != nil {
+	// What was written to the repository meanwhile can hide that Git was kept
+	// out of it, or was the reason itself. That goes for the directories above
+	// it as well, but a home directory never comes to rest. Ask once for those.
+	git := before.Repository()
+	if changed.Pyramid() && lacks(&value) && (!maps.Equal(seen.places.within(git), again.places.within(git)) || !maps.Equal(single, opened) ||
+		h.doubt.count == 0 && !maps.Equal(seen.places, again.places)) {
+		return nil, h.hold(before, errDoubt)
+	}
+	if err := h.accept(ctx); err != nil {
 		return nil, err
 	}
 	if h.commit != nil {
 		if err := h.commit(ctx, &value); err != nil {
 			return nil, err
 		}
-		if err := h.reg.Check(ctx); err != nil {
+		if err := h.accept(ctx); err != nil {
 			return nil, err
 		}
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	h.revision = after
+	h.revision, h.places, h.doubt = after, again.places, doubt{}
+	if changed.Pyramid() {
+		h.closed = slices.DeleteFunc(slices.Collect(maps.Keys(opened)), func(path string) bool { return !denied(path) })
+	}
 	return &value, nil
+}
+
+// lacks tells that Core missed a commit that this answer needed. Core cannot
+// tell whether the repository has none or was only out of reach.
+func lacks[T any](answer *T) bool {
+	v, ok := any(answer).(interface{ LacksBaseline() bool })
+	return ok && answer != nil && v.LacksBaseline()
+}
+
+func denied(path string) bool { return errors.Is(unix.Access(path, unix.R_OK), os.ErrPermission) }
+
+// voids tells a denied or unverified project from every other failure.
+// Nothing read before can be confirmed then.
+func voids(err error) bool {
+	return errors.Is(err, store.ErrAccess) || errors.Is(err, store.ErrUnsure) || errors.Is(err, pyramid.ErrAccess) || errors.Is(err, pyramid.ErrUnsure)
+}
+
+// accept checks the grant again and that nobody was denied during this read.
+func (h *Binding[T]) accept(ctx context.Context) error {
+	if err := h.reg.Check(ctx); err != nil {
+		return err
+	}
+	if h.denials != h.reg.Denials() {
+		return errLate
+	}
+	return nil
 }
 
 func (h *Binding[T]) publish(value *T, err error) {
 	now := time.Now().UTC()
+	if voids(err) {
+		h.reg.Deny() // also voids the replies that are on their way
+	}
 	if err != nil {
-		if h.current.Stale {
+		h.dropVoid() // instead of showing it as stale
+		recovery := errors.Is(err, pyramid.ErrRecovery)
+		if h.current.Stale && h.current.Recovery == recovery {
 			return
 		}
-		h.current.Stale, h.current.StaleSince = true, now
+		if !h.current.Stale {
+			h.current.Stale, h.current.StaleSince = true, now
+		}
+		h.current.Recovery = recovery
 	} else if value != nil {
-		h.current = Snapshot[T]{Value: *value, CheckedAt: now}
+		h.current = Snapshot[T]{Value: *value, CheckedAt: now, denials: h.denials}
 	} else {
 		return // unchanged
 	}
@@ -302,12 +465,49 @@ func (h *Binding[T]) publish(value *T, err error) {
 	h.current.Changed = h.changed
 }
 
+// A read that meets a commit can fail in several ways and succeeds on the next
+// attempt. Mention such a reason only when it lasts.
+const noticeDelay = 30 * time.Second
+
+func (h *Binding[T]) notice(err error) {
+	if h.s.cfg.Notice == nil || h.ctx.Err() != nil {
+		return
+	}
+	reason := ""
+	if err == nil {
+		h.failing = time.Time{}
+	} else {
+		if h.failing.IsZero() {
+			h.failing = time.Now()
+		}
+		definite := errors.Is(err, pyramid.ErrRecovery) || errors.Is(err, pyramid.ErrUnlocked) || errors.Is(err, pyramid.ErrRuntime)
+		if !definite && time.Since(h.failing) < noticeDelay {
+			return
+		}
+		// Never forward the text of an arbitrary error. It can name a path.
+		reason = pyramid.Diagnosis(err)
+		if reason == "" {
+			reason = "local source cannot be read"
+		}
+		for _, known := range []error{errMoved, errDoubt, pyramid.ErrUnsure, store.ErrScope, store.ErrAccess, store.ErrUnsure, context.DeadlineExceeded} {
+			if errors.Is(err, known) {
+				reason = known.Error()
+			}
+		}
+	}
+	if reason != h.noticed {
+		h.noticed = reason
+		h.s.cfg.Notice(h.reg.ID(), reason)
+	}
+}
+
 // Snapshot waits for the first attempt. Cancelling this wait leaves the shared
 // read and other clients alone. Compare Cursor and use Changed from this same
 // value to subscribe without a gap or a per-client queue.
 func (h *Binding[T]) Snapshot(ctx context.Context) (Snapshot[T], error) {
 	var empty Snapshot[T]
 	h.s.mu.Lock()
+	h.renew()
 	wait, ready := h.changed, h.current.Cursor != ""
 	h.s.mu.Unlock()
 	if !ready {
@@ -320,7 +520,7 @@ func (h *Binding[T]) Snapshot(ctx context.Context) (Snapshot[T], error) {
 	if h.ctx.Err() != nil {
 		return empty, store.ErrScope
 	}
-	if err := h.reg.Check(ctx); err != nil {
+	if err := h.reg.Readable(ctx); err != nil {
 		return empty, err
 	}
 	h.s.mu.Lock()
@@ -328,10 +528,26 @@ func (h *Binding[T]) Snapshot(ctx context.Context) (Snapshot[T], error) {
 	if h.ctx.Err() != nil {
 		return empty, store.ErrScope
 	}
+	h.renew()
 	if h.current.CheckedAt.IsZero() {
 		return empty, ErrUnavailable
 	}
 	return h.current, nil
+}
+
+// Withdrawn tells that the last reading was taken back and that Snapshot now
+// waits for another one.
+func (h *Binding[T]) Withdrawn() bool {
+	h.s.mu.Lock()
+	defer h.s.mu.Unlock()
+	return h.current.Cursor == ""
+}
+
+// renew orders a new reading in place of a void one. Call it with s.mu.
+func (h *Binding[T]) renew() {
+	if h.dropVoid() {
+		h.enqueue()
+	}
 }
 
 // Close cancels just this registration and retires all its publications.

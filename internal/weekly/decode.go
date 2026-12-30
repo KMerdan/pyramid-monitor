@@ -126,7 +126,7 @@ func (p *Publication) status(raw []byte) bool {
 	}, map[string]any{"git_head": &commit}) || c.Worktree != p.Worktree || !contextID.MatchString(c.Context) ||
 		commit != nil && !gitHash.MatchString(*commit) || c.Version > 1<<53-1 || c.Revision > 1<<53-1 ||
 		!slices.Contains([]string{"current", "stale", "unknown"}, p.Freshness) ||
-		c.Blocked > primary || executable > primary || len(p.Active) > maxEvents {
+		c.Blocked == nil || *c.Blocked > primary || executable > primary || len(p.Active) > maxEvents {
 		return false
 	}
 	if commit != nil {

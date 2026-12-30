@@ -33,13 +33,34 @@ type Progress struct {
 }
 type Current struct {
 	Scope
-	At       time.Time
-	Blocked  uint64
+	At time.Time
+	// Nil if the runtime could not say how many.
+	Blocked  *uint64
 	Progress *Progress
 	// Optional evidence applies only to the exact candidate below.
 	Evidence *Evidence
 	// Requirements documented in the current plan, independent of test coverage.
 	Criteria *Fraction
+	// Lines and Proofs are the runtime's own check of the present sources. They
+	// name no commit, approve nothing and are nil if it does not offer them.
+	Lines  *Lines
+	Proofs *Proofs
+}
+
+// Lines describes a gate on line coverage. What is required, what the present
+// sources measure and what an audit once decided are independent facts.
+type Lines struct {
+	Required string // "required", "off" or "unspecified"
+	Minimum  uint64 // percent, 0 if the plan sets none
+	Reason   string // the runtime's word for the present measurement
+	Measured *Fraction
+	Audit    string // "pass", "fail", "unknown" if the writer is not known, or empty
+}
+
+// Proofs counts nodes that need evidence. Unlisted is set if some are missing.
+type Proofs struct {
+	Current, Stale, Missing uint64
+	Unlisted                bool
 }
 type Evidence struct {
 	Scope
@@ -99,12 +120,15 @@ func valid(f Fraction) bool          { return f.Part <= f.Total && f.Total <= 1<
 func clock(t, cutoff time.Time) bool { return !t.IsZero() && !t.After(cutoff) }
 
 func current(c Current) (Report, error) {
-	if !key.MatchString(c.Worktree) || !key.MatchString(c.Plan) || !key.MatchString(c.Context) || c.Revision <= 0 || c.Version <= 0 || c.At.IsZero() || c.Blocked > maxCount {
+	if !key.MatchString(c.Worktree) || !key.MatchString(c.Plan) || !key.MatchString(c.Context) || c.Revision <= 0 || c.Version <= 0 || c.At.IsZero() || c.Blocked != nil && *c.Blocked > maxCount {
 		return Report{}, ErrInput
 	}
 	ref := Reference{Worktree: c.Worktree, Plan: c.Plan, Context: c.Context, ID: "status", Revision: c.Revision, Version: c.Version, ObservedAt: c.At}
 	status := []Reference{ref}
-	m := map[string]Metric{"blocked": count(c.Blocked, status)}
+	m := map[string]Metric{"blocked": unknown("incomplete", ref)}
+	if c.Blocked != nil {
+		m["blocked"] = count(*c.Blocked, status)
+	}
 	r := Report{Scope: c.Scope, ObservedAt: c.At, Metrics: m, CoverageGate: "unconfirmed"}
 	for _, name := range []string{"implemented", "verified", "implementation_bp", "verification_bp", "criteria_bp", "released", "coverage_bp", "current_proof", "linked_revision"} {
 		m[name] = unknown("not_collected", ref)
@@ -125,6 +149,12 @@ func current(c Current) (Report, error) {
 		plan := ref
 		plan.ID = "plan"
 		m["criteria_bp"] = ratio(*c.Criteria, []Reference{plan})
+	}
+	if err := r.lines(c.Lines, ref); err != nil {
+		return Report{}, err
+	}
+	if err := r.proofs(c.Proofs, ref); err != nil {
+		return Report{}, err
 	}
 	e := c.Evidence
 	if e == nil {

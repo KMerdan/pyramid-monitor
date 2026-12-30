@@ -194,6 +194,46 @@ class Contracts(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValidationError):
                 RPC.validate(snapshot)
 
+    def test_unfinished_change(self):
+        frames = list(map(decode, rows("interrupted")))
+        before, kept, after = (frames[i]["result"] for i in (3, 8, 11))
+        flag = {"core.recovery_required": True}
+        self.assertEqual(kept, {**before, "cursor": "c1", "freshness": "stale", "extensions": flag})
+        self.assertNotIn("extensions", after)
+        report = next(m for m in map(decode, rows("orca")) if m.get("result", {}).get("kind") == "report")
+        for result in ({**after, "extensions": flag}, {**after, "freshness": "unknown", "extensions": flag},
+                       {**report["result"], "freshness": "stale", "extensions": flag}):
+            with self.subTest(result=result), self.assertRaises(ValidationError):
+                RPC.validate({**frames[8], "result": result})
+        for extensions in ({}, {"core.recovery_required": False}, {"core.other": True}):
+            RPC.validate({**frames[8], "result": {**after, "extensions": extensions}})
+
+    def test_measurement_audit_and_requirement_are_separate(self):
+        views = [m["result"] for m in map(decode, rows("measured")) if m.get("result", {}).get("kind") == "snapshot"]
+        measured, edited, kept, plain = views
+        value = lambda view, name: view["metrics"][name]["value"]
+        # The present sources meet the minimum. The earlier audit still failed.
+        self.assertEqual((measured["insights"]["gate"], measured["insights"]["audit"]), ("passed", "failed"))
+        self.assertEqual((value(measured, "coverage_audit"), value(measured, "failed")), (0, 1))
+        self.assertEqual(value(measured, "coverage_bp"), value(measured, "covered_lines") * 10000 // value(measured, "total_lines"))
+        self.assertGreaterEqual(value(measured, "coverage_bp"), value(measured, "threshold_bp"))
+        self.assertEqual(value(measured, "evidence_bp"), 10000 // 4)  # one of four proofs
+        # Without a valid measurement there is no number, no pass and no opt-out.
+        self.assertEqual((edited["insights"]["gate"], plain["insights"]["gate"]), ("stale", "unavailable"))
+        for view in (edited, kept, plain):
+            for name in ("covered_lines", "total_lines", "coverage_bp"):
+                self.assertEqual((view["metrics"][name]["state"], value(view, name)), ("unavailable", None))
+        # An unreadable source keeps what was decided, not what held for its files.
+        self.assertNotIn("insights", kept)
+        self.assertEqual((kept["freshness"], kept["as_of"]), ("stale", edited["as_of"]))
+        self.assertEqual((value(kept, "coverage_audit"), value(kept, "coverage_required")), (0, 1))
+        self.assertIsNone(value(kept, "evidence_bp"))
+        # A list this reply cannot contain is unknown, not empty.
+        self.assertEqual(measured["metrics"]["holds"], {"state": "unavailable", "value": None, "reason": "unsupported"})
+        self.assertEqual((value(plain, "holds"), value(plain, "conflicts")), (1, 2))
+        self.assertEqual([value(view, "read.snapshot") for view in views], [1, 1, 1, 0])
+        self.assertTrue(all(value(view, "model_attempts") is None for view in views))
+
     def test_observations(self):
         seen = set()
         for fixture in ("ci", "pyramid"):
@@ -211,7 +251,7 @@ class Contracts(unittest.TestCase):
                     validator.validate(decode(line))
 
     def test_independent_transport(self):
-        for sample in ("orca", "recovery", "unsupported"):
+        for sample in ("orca", "recovery", "interrupted", "measured", "unsupported"):
             payload = rows(sample)
             buf = b"".join(struct.pack(">I", len(b)) + b for b in payload)
             for chunks in ([buf], (buf[x:x+3] for x in range(0, len(buf), 3))):
@@ -228,6 +268,10 @@ class Contracts(unittest.TestCase):
                     self.assertEqual(client.metrics["implemented"]["value"], 1)
                     self.assertEqual(client.metrics["measured_tokens"]["state"], "partial")
                     self.assertIsNone(client.metrics["coverage"]["value"])
+                elif sample == "interrupted":
+                    self.assertEqual(client.metrics["implemented"]["value"], 2)
+                elif sample == "measured":
+                    self.assertEqual(client.metrics["coverage_bp"]["reason"], "not_collected")
                 elif sample == "recovery":
                     self.assertEqual(client.scopes, {"s2": "wt_alpha"})
 

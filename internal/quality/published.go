@@ -14,7 +14,20 @@ import (
 func Current(p pyramid.Snapshot, observed time.Time) q.Current {
 	c := q.Current{
 		Scope: q.Scope{Worktree: p.WorktreeID, Plan: p.Context.PlanID, Context: p.Context.ContextID, BranchKey: p.Revision.BranchKey, Commit: p.Revision.Commit, Revision: p.Context.PlanRevision, Version: p.Context.GraphVersion},
-		At:    observed.UTC(), Blocked: uint64(len(p.Current.Blocked)),
+		At:    observed.UTC(),
+	}
+	if n, ok := p.Total("blocked", len(p.Current.Blocked)); ok {
+		c.Blocked = &n
+	}
+	if v := p.Coverage; v != nil {
+		c.Lines = &q.Lines{Required: v.Required, Minimum: v.Minimum, Reason: v.Reason, Audit: v.Audit}
+		if v.Covered != nil && v.Total != nil {
+			c.Lines.Measured = &q.Fraction{Part: *v.Covered, Total: *v.Total}
+		}
+	}
+	if v := p.Proofs; v != nil {
+		_, short := p.Omitted["proofs"]
+		c.Proofs = &q.Proofs{Current: v.Current, Stale: v.Stale, Missing: v.Missing, Unlisted: short}
 	}
 	if g := p.Progress; g != nil {
 		c.Progress = &q.Progress{Implemented: q.Fraction{Part: g.Implemented, Total: g.Executable}, Verified: q.Fraction{Part: g.Verified, Total: g.Primary}}

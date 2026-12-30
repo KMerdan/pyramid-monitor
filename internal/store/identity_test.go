@@ -261,3 +261,96 @@ func TestResumeVerifiesRecordedRootOnMismatch(t *testing.T) {
 		t.Fatal("re-enrollment reused the moved grant")
 	}
 }
+
+// Losing access for a while is not a replacement. Deny every use meanwhile,
+// then accept only the checkout that was registered.
+func TestDeniedAccessKeepsTheGrant(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("permissions do not restrict root")
+	}
+	ctx := t.Context()
+	main, linked := worktrees(t)
+	state := temp(t)
+	s := open(t, state)
+	a, b := register(t, s, main), register(t, s, linked)
+	sub, err := b.Subscribe(ctx, snapshot(t, b).Cursor)
+	must(t, err)
+	admin := git(t, linked.Root, "rev-parse", "--absolute-git-dir")
+	for _, test := range []struct {
+		path   string
+		grants []*Registration
+	}{
+		{filepath.Dir(main.Root), []*Registration{a, b}},
+		{main.Root, []*Registration{a, b}},
+		{linked.Root, []*Registration{b}},
+		{filepath.Join(main.Root, ".git"), []*Registration{a, b}},
+		{filepath.Join(linked.Root, ".git"), []*Registration{b}},
+		{admin, []*Registration{b}},
+		{filepath.Join(admin, "gitdir"), []*Registration{b}},
+		// Git calls a repository that it cannot read "not a repository".
+		{filepath.Join(main.Root, ".git/HEAD"), []*Registration{a}},
+		{filepath.Join(main.Root, ".git/config"), []*Registration{a, b}},
+		{filepath.Join(main.Root, ".git/objects"), []*Registration{a, b}},
+		{filepath.Join(main.Root, ".git/refs"), []*Registration{a, b}},
+		{filepath.Join(admin, "HEAD"), []*Registration{b}},
+		{filepath.Join(admin, "commondir"), []*Registration{b}},
+	} {
+		info, err := os.Lstat(test.path)
+		must(t, err)
+		t.Cleanup(func() { os.Chmod(test.path, info.Mode()) })
+		must(t, os.Chmod(test.path, 0))
+		for _, r := range test.grants {
+			_, readErr := r.Snapshot(ctx)
+			_, writeErr := r.Commit(ctx, Batch{Source: "ci", Next: "x"})
+			_, resumeErr := s.Resume(ctx, r.ID(), r.Root())
+			for _, err := range []error{r.Check(ctx), readErr, writeErr, resumeErr} {
+				if err == nil || !errors.Is(err, ErrAccess) {
+					t.Fatalf("%s: denied checkout gave %v", test.path, err)
+				}
+			}
+		}
+		must(t, os.Chmod(test.path, info.Mode()))
+		must(t, a.Check(ctx))
+		must(t, b.Check(ctx))
+	}
+	select {
+	case <-sub.Changed:
+		t.Fatal("ended a healthy subscription")
+	default:
+	}
+
+	// The same holds for a start that finds the checkout denied.
+	must(t, s.Close())
+	s = open(t, state)
+	must(t, os.Chmod(main.Root, 0))
+	if r, err := s.Resume(ctx, a.ID(), main.Root); r != nil || !errors.Is(err, ErrAccess) {
+		t.Fatalf("denied start gave %v", err)
+	}
+	must(t, os.Chmod(main.Root, 0700))
+	r, err := s.Resume(ctx, a.ID(), main.Root)
+	must(t, err)
+
+	// A checkout replaced while it was out of sight ends the grant as usual.
+	parent := filepath.Dir(main.Root)
+	must(t, os.Chmod(parent, 0))
+	if err := r.Check(ctx); !errors.Is(err, ErrAccess) {
+		t.Fatalf("denied parent gave %v", err)
+	}
+	must(t, os.Chmod(parent, 0700))
+	must(t, os.Rename(main.Root, main.Root+"-parked"))
+	git(t, parent, "clone", "--no-local", main.Root+"-parked", main.Root)
+	if err := r.Check(ctx); !errors.Is(err, ErrScope) {
+		t.Fatalf("replacement gave %v", err)
+	}
+	assertClosed(t, r.Done())
+	// It also does while only the replacement itself is out of sight.
+	r = register(t, s, main)
+	must(t, os.Rename(main.Root, main.Root+"-again"))
+	git(t, parent, "clone", "--no-local", main.Root+"-parked", main.Root)
+	must(t, os.Chmod(main.Root, 0))
+	t.Cleanup(func() { os.Chmod(main.Root, 0700) })
+	if err := r.Check(ctx); !errors.Is(err, ErrScope) {
+		t.Fatalf("denied replacement gave %v", err)
+	}
+	assertClosed(t, r.Done())
+}

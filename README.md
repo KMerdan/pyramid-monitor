@@ -8,7 +8,7 @@ The analysis engine also accepts offline observations and JUnit XML.
 
 ## Local integrations
 
-- [Read Pyramid Task 5.3.0](adapter/pyramid/) with a trusted runtime and bounded queries.
+- [Read Pyramid Task 5.3.0 or 5.4.0](adapter/pyramid/) with a trusted runtime and bounded queries, or one query where the build answers with a snapshot.
 - [Register an authorized worktree](internal/store/) and persist its history in a private SQLite database.
 - [Measure authorized Codex, Claude Code and OpenCode history](adapter/history/) with or without Pyramid.
 - [Collect optional Codex counters](adapter/codex/) with explicit account selection and a separate trust step.

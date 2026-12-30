@@ -28,6 +28,8 @@ func TestInvalidBinding(t *testing.T) {
 		{"local-alias", func(c *Config) { c.Python = alias }, ErrRuntime},
 		{"project-runtime", func(c *Config) { c.Runtime = cfg.Root }, ErrRuntime},
 		{"project-checkpoints", func(c *Config) { c.CheckpointDir = filepath.Join(cfg.Root, "private") }, ErrScope},
+		{"project-usage", func(c *Config) { c.ActivityDir = filepath.Join(cfg.Root, "usage") }, ErrScope},
+		{"relative-usage", func(c *Config) { c.ActivityDir = "usage" }, ErrScope},
 		{"non-opaque-binding", func(c *Config) { c.WorktreeID = "/tmp/PRIVATE" }, ErrScope},
 	} {
 		t.Run(test.name, func(t *testing.T) {

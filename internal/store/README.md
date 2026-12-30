@@ -22,7 +22,13 @@ or starts a collector. One service owns the directory lock until `Close`.
 3. Call `Check(ctx)` before source I/O, bind the adapter to the returned root,
    and stop collection on `Done()`. The adapter validates its own descendants
    and source revision. The store checks the binding again for reads,
-   subscriptions, and before and during commit.
+   subscriptions, and before and during commit. Call `Readable(ctx)` instead
+   before showing anything from the metadata directory. It also lists and
+   enters that directory and those directly in it, opens no file and looks no
+   deeper. `Denials()` grows whenever either gives `ErrAccess` or `ErrUnsure`
+   and when a reader that met a denial deeper in the project calls `Deny()`.
+   Discard what was read before the latest one, even a reply that is about to
+   be sent.
 4. Call `Revoke(ctx, id)` to disable the grant durably and retire collectors
    and subscription handles. `Close` ends all live handles while preserving
    grants for restart. Re-enrollment after revocation creates a fresh ID.
@@ -40,7 +46,19 @@ A Core policy or inventory observation cannot authorize Monitor access.
 | Verified move of a linked worktree | Require a new approval even if Core preserves its policy. Retire the observed prior grant. |
 | Clone or byte copy, including a non-Git project | Deny use of the old ID. Allow independent registration of a valid new root. Reject copied Git pointers that still refer back to the original. |
 | Path A → B → A or restored metadata | A detected replacement retires the prior grant permanently. Each new enrollment starts with empty history. |
-| Missing, redirected or unverifiable root, Git identity or metadata | Deny access. Never select a parent checkout or a cached inventory candidate. |
+| Missing or redirected root, `.git`, worktree record or metadata, or a worktree pointer that names another place | Deny access and retire the grant. Never select a parent checkout or a cached inventory candidate. |
+| Root, Git record or metadata that this user may not inspect at the moment | Deny access with `ErrAccess` and keep the grant, unless the part that can be inspected already shows a replacement. The next check compares the full identity again. |
+| The registered directories, but Git does not confirm them. `HEAD` or `config` is missing or damaged, only a repository around this one would answer, or a permission was missing for a moment. | Deny access with `ErrUnsure` and keep the grant. Git has the same words for a repository that is gone, damaged or out of reach, so those alone never retire one. |
+| No descriptor or process left for the check, a disk error, or a system Git that does not start, such as after losing the macOS command line tools, or does not answer within two seconds | Deny access with `ErrUnsure` and keep the grant in the same way. |
+
+Only the directories and link files themselves can end a grant. The store reads
+them directly and asks Git just once per check for its agreement. It keeps the
+error of the call that failed. Another look at a path can come after the
+permission returned, and then it proves nothing.
+
+A check that has begun runs to its end even if its caller leaves, because what
+it meets concerns every other client. A caller that ran out of time gets the
+error of its own context. That alone is no denial.
 
 Identity checks use the canonical path and device, inode and creation time of
 each relevant directory. They require macOS or Linux with directory birth

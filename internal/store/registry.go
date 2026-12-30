@@ -9,13 +9,20 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
+	"sync/atomic"
 
 	"golang.org/x/sys/unix"
 )
 
 var (
 	ErrScope  = errors.New("worktree registration denied or no longer current")
+	ErrAccess = errors.New("worktree cannot be inspected, check its permissions")
+	// ErrUnsure neither confirms nor refutes the registered checkout. Its Git
+	// repository is damaged or was out of reach just before, or Git cannot
+	// run or does not answer. It keeps the grant like ErrAccess.
+	ErrUnsure = errors.New("worktree cannot be verified, Git does not confirm it or cannot run")
 	ErrState  = errors.New("unsafe, missing or incompatible monitor state")
 	ErrActive = errors.New("revoke the registration before deleting it")
 	ErrCursor = errors.New("stale or conflicting cursor")
@@ -35,6 +42,7 @@ type Registration struct {
 	project Project
 	stamp   string
 	done    chan struct{}
+	denials atomic.Uint64
 
 	mu   sync.Mutex // one writer and one publication order for this database
 	db   *sql.DB
@@ -45,7 +53,7 @@ type Registration struct {
 // gives one local service exclusive ownership of revocation and notifications.
 func Open(ctx context.Context, stateDir string) (*Store, error) {
 	path, err := canonicalDir(stateDir)
-	if err != nil || !outsideGit(path) {
+	if err != nil || outsideGit(path) != nil {
 		return nil, ErrState
 	}
 	dir, err := os.Open(path)
@@ -84,7 +92,7 @@ func (s *Store) stateCurrent() bool {
 		return false
 	}
 	current, err := os.Lstat(s.dir.Name())
-	return err == nil && os.SameFile(current, pinned) && outsideGit(s.dir.Name())
+	return err == nil && os.SameFile(current, pinned) && outsideGit(s.dir.Name()) == nil
 }
 
 // Register is the only enrollment operation. Repeating an unchanged grant is
@@ -123,7 +131,12 @@ func (s *Store) Register(ctx context.Context, p Project) (*Registration, error) 
 			rows.Close()
 			return nil, ErrState
 		}
-		if prior == p && current.stamp == stamp && !s.pendingRetirement(id) {
+		retired, err := s.pendingRetirement(id)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if prior == p && current.stamp == stamp && !retired {
 			same = id
 		} else {
 			stale = append(stale, id)
@@ -174,7 +187,9 @@ func (s *Store) Resume(ctx context.Context, id, root string) (*Registration, err
 	if err != nil {
 		return nil, err
 	}
-	if s.pendingRetirement(id) {
+	if retired, err := s.pendingRetirement(id); err != nil {
+		return nil, err
+	} else if retired {
 		return nil, errors.Join(ErrScope, s.revoke(ctx, id))
 	}
 	if path, err := canonicalDir(root); err != nil || path != p.Root {
@@ -235,11 +250,38 @@ func (r *Registration) Done() <-chan struct{} { return r.done }
 
 // Check before collecting from the source. Collectors must stop on Done and
 // discard outstanding results. Commit independently verifies the grant again.
+// ErrAccess and ErrUnsure deny this use without ending the grant. The next
+// check compares the full identity again.
 func (r *Registration) Check(ctx context.Context) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.check(ctx)
 }
+
+// Readable is Check for everything that shows what the metadata directory
+// holds. It lists and enters that directory and each one directly in it, but
+// opens no file and looks no deeper. A denial there also keeps the grant.
+func (r *Registration) Readable(ctx context.Context) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err := r.check(ctx); err != nil || r.project.Metadata == "" {
+		return err
+	}
+	err := enter(filepath.Join(r.project.Root, r.project.Metadata), true)
+	if err == nil || gone(err) {
+		return nil // the next check tells about a replacement
+	}
+	r.denials.Add(1)
+	return refusal(err)
+}
+
+// Denials grows whenever Check or Readable gives ErrAccess or ErrUnsure and
+// with each Deny. Whatever was read before the latest one does not hold after
+// it, since a failed check can stem from a denial that is over by now.
+func (r *Registration) Denials() uint64 { return r.denials.Load() }
+
+// Deny reports a denial that a reader met deeper in the project.
+func (r *Registration) Deny() { r.denials.Add(1) }
 
 func (r *Registration) check(ctx context.Context) error {
 	select {
@@ -253,23 +295,34 @@ func (r *Registration) check(ctx context.Context) error {
 	if !r.store.stateCurrent() {
 		return ErrState
 	}
-	current, err := identify(ctx, r.project, r.store.dir.Name())
-	if err != nil && !errors.Is(err, ErrScope) {
+	// Finish what has begun even if the caller leaves meanwhile. Git may be
+	// about to fail for want of a permission, and nobody else would know.
+	current, err := identify(context.WithoutCancel(ctx), r.project, r.store.dir.Name())
+	// The part that could be inspected may be enough to tell a replacement.
+	same := current.stamp == "" || strings.HasPrefix(r.stamp+"/", current.stamp+"/")
+	if err != nil && !errors.Is(err, ErrScope) && same {
+		r.denials.Add(1)
 		return err
 	}
 	if err != nil || current.stamp != r.stamp {
 		// A detected replacement must not spring back to life at A → B → A.
 		return errors.Join(ErrScope, r.store.disable(context.Background(), r.id), r.stop())
 	}
-	return nil
+	return ctx.Err()
 }
 
 // A synced marker denies access independently of the catalog writer. If the
 // catalog is busy or the process stops mid-retirement, the next operation
 // on this ID retries the update before any use of the original grant.
-func (s *Store) pendingRetirement(id string) bool {
+func (s *Store) pendingRetirement(id string) (bool, error) {
 	_, err := os.Lstat(s.path(id) + ".retired")
-	return !errors.Is(err, os.ErrNotExist)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, ErrState // not a reason to end a grant
+	}
+	return true, nil
 }
 
 func (s *Store) markRetired(path string) error {
@@ -375,7 +428,9 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 		return err
 	}
 	if active {
-		if !s.pendingRetirement(id) {
+		if retired, err := s.pendingRetirement(id); err != nil {
+			return err
+		} else if !retired {
 			return ErrActive
 		}
 		if err := s.revoke(ctx, id); err != nil {

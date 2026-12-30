@@ -34,6 +34,9 @@ func (s *source) Report(ctx context.Context, r *store.Registration, asOf time.Ti
 	p.MeterIssues = v.incomplete
 	if v.native.WorktreeID != "" {
 		c := quality.Current(v.native, v.observed)
+		if snap.Stale {
+			c.Lines, c.Proofs = nil, nil // they describe the sources at that time
+		}
 		p.Current = &c
 		for _, e := range v.native.Observations {
 			p.Active = append(p.Active, e.ID)
@@ -49,6 +52,9 @@ func (s *source) Report(ctx context.Context, r *store.Registration, asOf time.Ti
 	out, err := p.Analyze(ctx, asOf, w)
 	select {
 	case <-snap.Changed:
+		if _, err := h.Snapshot(ctx); err != nil {
+			return service.Snapshot{}, err // withdrawn, not replaced
+		}
 		return service.Snapshot{}, store.ErrCursor
 	default:
 		return out, err

@@ -33,6 +33,7 @@ type session struct {
 	minor   uint16
 	hello   bool
 	grant   *grant
+	denials uint64 // of that grant, before the source was asked
 	sub     string
 	changes <-chan struct{}
 	stop    func()
@@ -138,6 +139,8 @@ func (c *session) dispatch(req *call) bool {
 		// The grant or checkout may have changed while the request was in flight.
 		if err := c.check(ctx, req.scope); err != nil {
 			issue = failure(err)
+		} else if _, ok := result.(reading); ok && c.denials != c.grant.reg.Denials() {
+			issue = unavailable // another client may already know
 		}
 	}
 	c.pendingMu.Lock()
@@ -195,6 +198,7 @@ func (c *session) handle(ctx context.Context, r request) (any, *fault) {
 		return nil, failure(err)
 	}
 	src, reg := c.server.source, c.grant.reg
+	c.denials = reg.Denials()
 	switch r.method {
 	case "monitor.subscribe":
 		if c.stop != nil {
