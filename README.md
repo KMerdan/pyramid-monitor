@@ -1,121 +1,93 @@
-# Pyramid Monitor
+# ![Pyramid Monitor](docs/readme/cover.svg)
 
-Monitor several authorized worktrees with a per-user daemon. The CLI and
-desktop clients share one snapshot per worktree over a local Unix socket.
-The analysis engine also accepts offline observations and JUnit XML.
+**日本語** · [简体中文](README.zh-CN.md) · [English](README.en.md) · [![Go verification](https://github.com/KMerdan/pyramid-monitor/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/KMerdan/pyramid-monitor/actions/workflows/ci.yml) · Go 1.25+ · macOS / Linux · [Apache-2.0](LICENSE)
 
-[Delivery board](https://github.com/users/KMerdan/projects/4/views/5) · [Ready work](https://github.com/users/KMerdan/projects/4/views/3) · [Issues](https://github.com/KMerdan/pyramid-monitor/issues)
+**Pyramid Monitorは、開発の進捗やテスト結果、AIの利用量をローカルで集計するツールです。** 登録したGitワークツリーごとに、作業が止まっている箇所を調べたり、1週間の活動をMarkdownで出力したりできます。
 
-## Local integrations
+[インストール](#インストール) · [サンプル](#サンプルを試す) · [システム構成](#システム構成) · [プロジェクトを接続](#プロジェクトを接続する) · [状態の見方](#状態の見方)
 
-- [Read Pyramid Task 5.3.0 or 5.4.0](adapter/pyramid/) with a trusted runtime and bounded queries, or one query where the build answers with a snapshot.
-- [Register an authorized worktree](internal/store/) and persist its history in a private SQLite database.
-- [Measure authorized Codex, Claude Code and OpenCode history](adapter/history/) with or without Pyramid.
-- [Collect optional Codex counters](adapter/codex/) with explicit account selection and a separate trust step.
-- [Stream a local snapshot](internal/service/) from the [shared scheduler](internal/refresh/).
-- Inspect [quality and progress](engine/quality/) and [usage attribution](engine/usage/).
-- [Generate weekly reports](engine/weekly/) as JSON or Markdown with a fixed UTC cutoff.
-- [Replay JUnit reports](adapter/junit/) independently of Git, Pyramid and Orca.
+| 知りたいこと | 必要なデータ |
+| --- | --- |
+| どのタスクが検証待ちか | [Pyramid Task 5.3.0 / 5.4.0の記録](adapter/pyramid/) |
+| トークンをどこで使ったか | 許可した [Codex・Claude Code・OpenCodeの履歴](adapter/history/)。実測値と推計値を分けて表示します。 |
+| 先週、何が進んだか | ワークツリーごとに[保存された履歴](engine/weekly/) |
+| CIで何件のテストが失敗したか | [JUnit XML](adapter/junit/)。Taskや常駐サービスなしでも集計できます。 |
 
-## Run the example
+## インストール
 
-Use Go 1.25 or newer. The daemon and its CLI use the pinned pure-Go SQLite
-driver and system packages in `go.mod`. Run `go mod download` to populate
-a fresh cache before running all checks offline. The standalone JUnit command
-uses only the standard library and the local Go module.
-All four commands build without cgo. Verification with the race detector
-requires cgo and a C compiler on a supported host.
+GitとGo 1.25以上を用意し、CLIの `monitor` とローカルサービスの `monitord` をビルドします。
 
 ```sh
+git clone https://github.com/KMerdan/pyramid-monitor.git
+cd pyramid-monitor
+go mod download
 mkdir -p bin
 CGO_ENABLED=0 go build -trimpath -o bin/monitor ./cmd/monitor
 CGO_ENABLED=0 go build -trimpath -o bin/monitord ./cmd/monitord
 bin/monitord check
+```
+
+`engine self-check passed` が表示されれば準備完了です。ここではサービスは起動しません。[macOSでログイン時に起動する手順](packaging/macos/)もあります。
+
+<a name="run-the-example"></a>
+## サンプルを試す
+
+プロジェクトを登録する前に、[サンプルデータ](testdata/day.json)を集計してみましょう。ニューヨークで夏時間が始まる日の8件の記録を使います。
+
+```sh
 bin/monitor analyze -input testdata/day.json \
   -zone America/New_York -start 2026-03-08 -end 2026-03-09 \
   -as-of 2026-03-08T20:00:00Z
 ```
 
-`monitor analyze` accepts a file or `-` for standard input. It emits a single
-JSON result on standard output. A malformed fixture or an inconsistent event
-produces a diagnostic on standard error and exits with code 1. The command
-does not start a service, discover repositories or write state.
+出力の `event_count` は **4**、`duplicate_count` は **1** です。期間外の3件を除き、同一の開始イベントが2回届いた分を1件にまとめています。[出力例](testdata/day.expected.json)と比較できます。
 
-`monitord check` verifies the engine in memory and exits. For live results
-follow the [registration and collector setup](internal/service/README.md).
-The service runs in the foreground by default. For optional macOS login
-startup, use the [per-user package](packaging/macos/). Only an explicit
-`monitorctl install` creates a LaunchAgent. Each worktree still requires
-authorization. Clients can opt into v1.1 [snapshot details](protocol/insights/)
-for workflow, quality and usage. The CLI keeps the v1.0 baseline.
+## システム構成
 
-See [end-to-end measurements](qualification/) for the multi-worktree
-workload, budgets, limitations and measured regressions.
+![monitord が指定された情報を集計し、ワークツリーごとの結果を CLI と Orca に提供します。](docs/readme/architecture.svg)
 
-## Reproduce the result
+1. **登録する。** 読み取りを許可した作業ディレクトリと登録IDを対応付けます。
+2. **集計する。** `monitord` が指定された情報を読み、履歴をユーザー専用のSQLiteデータベースに保存します。
+3. **確認する。** CLIと [Orcaサイドバー](https://github.com/KMerdan/pyramid-monitor-orca)は、同じワークツリーのスナップショットをローカルのUnixソケット経由で受け取ります。テストの実行や受け入れ判定は [Pyramid Task](https://github.com/KMerdan/pyramid-task) 側で行います。
 
-The [synthetic fixture](testdata/day.json) covers a 23-hour New York day.
-Local midnight on March 8 falls at 05:00 UTC. The next midnight falls at
-04:00 UTC. The fixed clock cuts off observations after 20:00 UTC.
+<a name="local-integrations"></a>
+## プロジェクトを接続する
 
-| Input rows | How to count them |
+**ターミナル1** で `monitord` が停止していることを確認します。下の4つのパスを実際の絶対パスに置き換えてください。`root` には `.pyramid/` のあるGitワークツリーを指定します。Taskの実行環境、Python、非公開のチェックポイント保存先は、監視対象の外に置きます。
+
+```sh
+root="/absolute/path/to/worktree"
+PYRAMID_RUNTIME="/absolute/path/to/plugins/pyramid-task"
+PYTHON="/absolute/path/to/python3"
+PYRAMID_CHECKPOINT_DIR="/absolute/path/to/private/checkpoints"
+
+id="$(bin/monitord register -root "$root" -metadata .pyramid)"
+printf '%s\n' "$id"
+bin/monitord serve -grant "$id=$root" \
+  -runtime "$PYRAMID_RUNTIME" -python "$PYTHON" \
+  -checkpoints "$PYRAMID_CHECKPOINT_DIR"
+```
+
+表示されたIDを控え、このターミナルは開いたままにしてください。**ターミナル2** で同じ `pyramid-monitor` ディレクトリに移動し、`YOUR_REGISTRATION_ID` を置き換えます。
+
+```sh
+id="YOUR_REGISTRATION_ID"
+bin/monitor snapshot -worktree "$id"
+bin/monitor report -worktree "$id" -as-of "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+  -zone Asia/Tokyo -format markdown
+bin/monitor watch -worktree "$id"
+```
+
+現在の状態、東京時間の週報、変更通知の順に確認できます。`watch` はCtrl+Cで終了します。サービスを止めるときは、ターミナル1でもCtrl+Cを押します。登録IDは次回も使えます。
+
+## 状態の見方
+
+| 状態 | 読み方と対応 |
 | --- | --- |
-| 1 | Before the inclusive start. Exclude. |
-| 2 and 4 | Same source and event ID. Count one task start and one duplicate. |
-| 3 and 5 | Two CI passes. The first shares an ID with a different source. |
-| 6 | Exactly at the cutoff. Count one task completion. |
-| 7 and 8 | After the cutoff. Exclude. Row 8 also reaches the exclusive end. |
+| `current` | 最新の読み取り結果です。個別の指標にデータがない場合は不明のままです。 |
+| `stale` | 前回の値と取得時刻です。書き込みが終わってから再確認してください。 |
+| `unavailable` | 表示できる値がありません。アクセス権とTaskの状態を確認してください。ディレクトリを差し替えた場合は再登録が必要です。 |
 
-This gives **4 distinct events and 1 duplicate**. Compare the full result with
-[the hand-calculated output](testdata/day.expected.json). The
-[conflict fixture](testdata/conflict.json) must fail without producing a result.
+**書き込みが進まない場合** は、ロックを保持したサービスが一時停止していないか確認します。停止シグナル `SIGSTOP` を受けていれば、`SIGCONT` で再開してから通常の手順で終了してください。ロックファイルは削除しないでください。
 
-## Analysis contracts
-
-These are the internal engine and offline fixture formats. An adapter maps the
-client protocol or source-specific evidence into these normalized values.
-
-| Field | Meaning |
-| --- | --- |
-| `schema` | `monitor-analysis-input-v1` on input and `monitor-analysis-result-v1` on output. |
-| `worktree_id` | One opaque binding per batch. The caller verifies and separates worktrees before analysis. |
-| `observations` | Required array. An empty array gives zero events. |
-| `source`, `id`, `type` | Opaque source key, occurrence ID and event kind. All identifiers, including the binding, use 1–256 ASCII letters, digits, periods, underscores, colons or hyphens. |
-| `time` | Source event time in UTC RFC3339, ending in `Z`, with up to nine fractional digits. |
-| `as_of`, `time_zone`, `start`, `end` | Fixed UTC clock, explicit IANA zone and the resolved UTC boundaries of the requested local dates. The start and clock cutoff are inclusive. The end is exclusive. |
-| `event_count`, `counts_by_type`, `duplicate_count` | Unique events, their breakdown by event kind and repeated occurrences excluded within the window. |
-
-A repeated `(source, id)` must have the same kind and instant throughout a
-batch. Any conflict invalidates the batch, even outside the requested window.
-Genuine retries have distinct IDs. The input is bounded to 1 MiB of UTF-8
-JSON. Unknown and repeated fields are rejected. For reproducible calendar
-boundaries, use the same time zone rules across machines.
-
-## Ownership
-
-| Component | Responsibility |
-| --- | --- |
-| [engine](engine/) | Analyze caller-supplied, versioned observations and an explicit clock and interval. Keep host discovery, storage, source I/O and network access outside this package. |
-| [internal/offline](internal/offline/) | Decode and validate the normalized fixture format. |
-| [monitor](cmd/monitor/) | Parse CLI arguments, load time zone rules, read input and serialize results. |
-| [monitord](cmd/monitord/) | Register worktrees, schedule authorized collectors, persist observations and serve scoped snapshots. |
-
-[Pyramid Task](https://github.com/KMerdan/pyramid-task) owns its full workflow,
-estimates, evidence, native tools and verdicts. Monitor cannot launch agents,
-run project tests or write a task verdict. The [Orca client](https://github.com/KMerdan/pyramid-monitor-orca)
-consumes scoped analysis responses. Event counts measure activity only.
-They cannot establish model usage, test coverage or acceptance.
-
-## Verify
-
-Run `sh scripts/verify.sh` from the repository root. The macOS and Linux CI
-jobs run this same script. It checks formatting and engine imports, runs vet,
-unit and race tests, builds all three commands, compares file and stdin replays,
-and checks that rejected input leaves the fixture directory unchanged.
-
-Use synthetic fixtures and independent expected values. Keep source data,
-project directories, credentials and conversation content out of commits.
-
-## License
-
-Pyramid Monitor is licensed under the [Apache License, Version 2.0](LICENSE).
+[サービス設定と復旧](internal/service/) · [品質](engine/quality/) · [利用量](engine/usage/) · [プロトコル](protocol/) · [集計仕様と開発手順](REFERENCE.md) · [性能測定](qualification/)
