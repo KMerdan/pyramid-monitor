@@ -128,8 +128,12 @@ func (o *observed) next() (service.Snapshot, []string) {
 }
 
 func (o *observed) log() []string {
+	return o.queryLog("calls")
+}
+
+func (o *observed) queryLog(name string) []string {
 	o.t.Helper()
-	data, err := os.ReadFile(filepath.Join(o.home, "calls"))
+	data, err := os.ReadFile(filepath.Join(o.home, name))
 	if err != nil && !os.IsNotExist(err) {
 		o.t.Fatal(err)
 	}
@@ -287,11 +291,20 @@ func TestSnapshotRounds(t *testing.T) {
 	}
 	// Still unavailable. One more try per round, then wait for the next.
 	o.answer(fmt.Sprintf(failed, "retry", "unavailable"), 2)
-	calls = o.log()
+	// "calls" records the start of each query. Wait until both attempts have
+	// consumed the failing reply and exit marker before installing a good one.
+	failedBefore := len(o.queryLog("failed"))
 	o.src.bindings[o.reg].Hint()
-	for deadline := time.Now().Add(10 * time.Second); len(o.log()) < len(calls)+2; time.Sleep(5 * time.Millisecond) {
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		attempts := o.queryLog("failed")[failedBefore:]
+		if len(attempts) >= 2 {
+			if !slices.Equal(attempts, []string{"snapshot", "snapshot"}) {
+				t.Fatalf("unexpected retries: %q", attempts)
+			}
+			break
+		}
 		if time.Now().After(deadline) {
-			t.Fatal("did not try again")
+			t.Fatalf("did not finish both attempts: %q", attempts)
 		}
 	}
 	if snap := o.read(); snap.Cursor != stale.Cursor {

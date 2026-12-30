@@ -45,7 +45,10 @@ if [ -e "$HOME/replies/$name.hook" ]; then
   . "$HOME/hook"
 fi
 /bin/cat "$HOME/replies/$name"
-[ ! -e "$HOME/replies/$name.exit" ] || exit 2
+if [ -e "$HOME/replies/$name.exit" ]; then
+  echo "$8 $name" >> "$HOME/../failed"
+  exit 2
+fi
 `
 
 type nativeFixture struct {
