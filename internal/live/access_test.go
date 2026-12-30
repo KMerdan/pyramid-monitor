@@ -173,12 +173,14 @@ func TestDeniedProjectIsNeverShown(t *testing.T) {
 					t.Fatal("kept a subscription to a denied project")
 				}
 			}
-			must(t, os.Chmod(path, info.Mode()))
-			end()
+			// Count while access is still denied. A pending refresh may complete
+			// as soon as permissions and the other prerequisites are restored.
 			asked = f.calls()
 			if test.trouble != "failing" && test.trouble != "" && asked != calls {
 				t.Fatal("queried a project that was not ready")
 			}
+			must(t, os.Chmod(path, info.Mode()))
+			end()
 			if snap := until("current"); snap.Extensions != nil || snap.Cursor == prior.Cursor || !snap.AsOf.After(good.AsOf) || f.calls() < asked+4 {
 				t.Fatalf("no new reading: %+v after %d queries", snap, f.calls()-asked)
 			}
