@@ -126,10 +126,13 @@ type measured struct {
 	shown []answer // while a read ran, unless stale
 }
 
-func measure(t *testing.T, linked bool, interval time.Duration) *measured {
+func measure(t *testing.T, linked bool, interval time.Duration, afterFirst ...func(*watched) bool) *measured {
 	t.Helper()
 	m := &measured{watched: watch54(t, linked), s: pool[answer](t, Config{Interval: interval, PollOnly: true})}
 	m.steps = []func() bool{func() bool { return false }}
+	for _, step := range afterFirst {
+		m.steps = append(m.steps, func() bool { return step(m.watched) })
+	}
 	var err error
 	m.h, err = m.s.Add(m.reg, m.in, func(ctx context.Context, _ Changes, prev *answer) (answer, error) {
 		m.reads++
@@ -258,20 +261,32 @@ func TestMissingBaselineInABusyRepository(t *testing.T) {
 		t.Fatalf("the next time gave %+v, stale %v, after %d reads", snap.Value, snap.Stale, count)
 	}
 
-	// Without any hint or edit the regular pass goes on trying.
-	m = measure(t, false, 200*time.Millisecond)
-	steps := slices.Repeat([]func() bool{func() bool { m.touch(filepath.Join(m.shared, "objects")); return true }}, 2+hasty)
+	// After one edit and hint, only the regular pass can retry. A slow
+	// check can span an entire interval, so watch the published answer
+	// without requiring the periodic queue to become idle.
+	const interval = 200 * time.Millisecond
+	const busyReads = 2 + hasty
+	steps := slices.Repeat([]func(*watched) bool{func(w *watched) bool {
+		w.touch(filepath.Join(w.shared, "objects"))
+		return true
+	}}, busyReads)
+	periodic := measure(t, false, interval, append(steps, func(*watched) bool { return true })...)
 	begin := time.Now()
-	m.round(append(steps, func() bool { return true })...)
+	periodic.edit()
+	periodic.h.Hint()
 	for end := begin.Add(20 * time.Second); ; time.Sleep(time.Millisecond) {
-		if snap = get(t, m.h); !snap.Stale && snap.Value.missing {
+		snap = get(t, periodic.h)
+		if !snap.Stale && snap.Value.missing {
+			if snap.Value.read != 1+busyReads+1 {
+				t.Fatalf("published %+v, want the first quiet read", snap.Value)
+			}
 			break
 		}
 		if time.Now().After(end) {
-			t.Fatalf("still %+v, stale %v, after %d reads", snap.Value, snap.Stale, m.reads)
+			t.Fatalf("still %+v, stale %v", snap.Value, snap.Stale)
 		}
 	}
-	if took := time.Since(begin); took < 200*time.Millisecond {
+	if took := time.Since(begin); took < interval {
 		t.Errorf("asked again after %v", took)
 	}
 }
