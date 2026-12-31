@@ -121,7 +121,8 @@ func (m *manager) inspect(s settings, out io.Writer, diagnose bool) error {
 	fmt.Fprintf(out, "version=%s protocol=1.0 enabled=%t loaded=%t snapshot=%t consistent=%t\n", s.Current, s.Enabled, loaded, healthy, consistent)
 	if diagnose {
 		ok := verify(m.release(s.Current), s.Current) == nil
-		fmt.Fprintf(out, "checksums_and_versions=%t rollback_available=%t transport=unix\n", ok, s.Previous != "")
+		available := s.Previous != "" && verifyRollback(m.release(s.Previous), s.Previous) == nil
+		fmt.Fprintf(out, "checksums_and_versions=%t rollback_available=%t transport=unix\n", ok, available)
 		if !ok {
 			return badRelease
 		}
@@ -299,6 +300,9 @@ func (m *manager) run(args []string, out io.Writer) error {
 	case "rollback":
 		if old.Previous == "" {
 			return errors.New("no previous version")
+		}
+		if err := verifyRollback(m.release(old.Previous), old.Previous); err != nil {
+			return err
 		}
 		next.Current, next.Previous = old.Previous, old.Current
 	case "uninstall":

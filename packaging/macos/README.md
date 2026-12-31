@@ -78,7 +78,7 @@ or names the command that does. Monitor never does this itself.
 | Command after `"$bin/monitorctl"` | Effect |
 | --- | --- |
 | `status` | Check the launchd job, active version pointer and a v1 snapshot of the first grant. A successful snapshot can still describe stale source data. |
-| `diagnose` | Also verify binary checksums and versions. Output excludes grant IDs, roots, payloads and launchctl environment details. |
+| `diagnose` | Also check binary checksums, versions and rollback compatibility. Output excludes grant IDs, roots, payloads and launchctl environment details. |
 | `stop` | Boot out this exact job, wait for its registry lock and remove its login plist. Grants and history remain. |
 | `start` | Install the login plist and start the managed version. If already enabled, check its health. |
 | `restart` | Stop and reload this job with the same grants. |
@@ -117,6 +117,22 @@ before committing the new settings. It waits up to 40 seconds for that
 first snapshot. An activation failure attempts to restore
 the previous configuration. A stopped service stays stopped during updates.
 Its migration rehearsal runs on the next start.
+
+The oldest tested reader for Core test summaries is Monitor `7b9dfbf`.
+Earlier readers such as `84ab28a` also speak protocol 1.0 but can count
+a supplemental `pyramid.tests` record as an extra event. Before stopping
+the job or switching versions, `rollback` verifies the previous package
+and runs its `monitor report -input -` against a fixed offline sample.
+The reader must report one event, one attempt and the correct pass, fail
+and skip counts. This check never opens your history. It applies even
+when stopped or when you have collected no test results.
+
+If the check fails, `diagnose` shows `rollback_available=false`. Keep the
+current version or update to a compatible package. This check covers the
+packaged report reader. It assumes a matching daemon and cannot guarantee
+compatibility with future history formats. Manual downgrades and those
+performed through an older controller or `update` bypass the rollback
+check and are unsupported.
 
 Run `monitorctl recover` from a verified extracted package if interrupted,
 including when the installed link is unavailable. If a migration fails, keep

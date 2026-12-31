@@ -118,15 +118,36 @@ func releaseFiles(dir, version string, uninstall bool) ([]string, error) {
 	return append(files, manifestPath), nil
 }
 
+type probeOutput []byte
+
+func (b *probeOutput) Write(p []byte) (int, error) {
+	if len(*b)+len(p) > 64<<10 {
+		return 0, io.ErrShortWrite
+	}
+	*b = append(*b, p...)
+	return len(p), nil
+}
+
+// Package probes need no user profile, project directory or service socket.
+func probe(program, input string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, program, args...)
+	cmd.Dir, cmd.Env = "/", []string{"LANG=C"}
+	cmd.WaitDelay = time.Second
+	cmd.Stdin = strings.NewReader(input)
+	var out probeOutput
+	cmd.Stdout = &out
+	err := cmd.Run()
+	return out, err
+}
+
 func verify(dir, version string) error {
 	if _, err := releaseFiles(dir, version, false); err != nil {
 		return err
 	}
 	for _, name := range binaries {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		cmd := exec.CommandContext(ctx, filepath.Join(dir, name), "--version")
-		out, err := cmd.Output()
-		cancel()
+		out, err := probe(filepath.Join(dir, name), "", "--version")
 		if err != nil || string(out) != fmt.Sprintf("%s %s (protocol 1.0)\n", name, version) {
 			return badRelease
 		}
