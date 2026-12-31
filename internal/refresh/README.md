@@ -77,7 +77,8 @@ unused settings empty. Never derive any of these paths from a client.
   an interval at the earliest, whatever else changes. The regular pass does
   that, so nobody has to write anything for the project to come back.
   Otherwise this is a change like any other. The read does
-  not count, the last value is stale and the next read follows at once. That
+  not count and the last value is stale. Two immediate retries are allowed.
+  With further writes the regular pass or a new revision can retry. That
   goes for `HEAD`, the branch, `packed-refs` and other files that Git needs as
   well, even if they say the same as before. It does not go for a directory of
   the repository or a pack, since those change with every index refresh or
@@ -103,32 +104,34 @@ unused settings empty. Never derive any of these paths from a client.
 
 The default pool runs three workers. Each binding occupies one FIFO slot or
 one worker. A running binding can request one follow-up at the tail. Each
-attempt has a 30-second cooperative deadline. Once the source inventory
-passes 100,000 entries, the default deadline is two minutes from the start
-of the same attempt. A configured timeout and cancellation always apply.
-`Stats()` reports current and peak queue and worker counts.
+attempt has a 30-second cooperative deadline. `Stats()` reports current
+and peak queue and worker counts.
 
-On startup, on a hint and by default every five seconds, check the
-registration, Git HEAD and commit, optional installation, source tree,
-Pyramid metadata and events, plan-scoped checkpoints, optional meter and
-optional record of model requests. Timer ticks coalesce with a queued or
-running check. A hint still requests a full check. Compare names and file
-metadata including inode and change time.
-The traversal reads no source bodies and skips the top-level Git object
-store. An unchanged successful stamp skips the adapter. Compare again after a
-read to discard a candidate spanning a change. These are point-in-time checks
-on a trusted local filesystem. A change that restores all observed stamps is
-undetectable.
+On startup, on a hint and every five seconds, check the registration, Git
+HEAD and commit, installation and configured inputs. Pyramid metadata, events,
+plan-scoped checkpoints, the meter and model requests have separate checks.
+Meter and history bindings without a native reader skip the source, metadata,
+event and checkpoint inventories.
 
-For a checkout over 100,000 entries with a current reading, space idle
-source sweeps by 20 times the cost of the last sweep, up to two minutes.
-Each intervening tick still checks the other inputs and the identities,
-modes and change times of the source directories. A difference triggers a
-full pass. A short check alone can never publish a new reading. An in-place
-file edit outside the watch set can wait until the next full pass. That
-pass includes dependency directories and files ignored by Git. The first
-read, stale readings, hints and both checks around a read always include
-the source files.
+In a Git checkout, use `git status` for tracked changes and `git ls-files`
+for untracked files under standard ignore rules. Skip untracked dependency,
+virtual environment, Python cache and Rust target directories listed in
+[`generatedDirs`](../../adapter/pyramid/changes.go). Tracked fixtures still
+count. Git can read file contents to resolve status. For repositories with
+configured filters, use indexed names to avoid running clean filters.
+Leave dirty files inside submodules to their own worktrees.
+
+Include ignored verification inputs of primary tasks when they name a
+file, directory or glob with a fixed top-level component. Only an explicit
+file can opt back into a skipped generated tree. A pattern like `**/*.py`
+uses ordinary Git scope. Compare candidate paths, inode, mode, size and
+change time so a second edit to an already dirty file still counts.
+Outside Git, use a bounded metadata walk.
+
+An unchanged successful check skips the adapter. Compare again after a read
+and discard a result spanning a change. A current result means the last
+reading matches these checks. Only Core evaluates verification evidence.
+Changes outside this scope or restoring all observed stamps can go undetected.
 
 The parts of the repository that a read [depends on](../../adapter/pyramid/README.md#denied-access)
 are compared as well, but only for a lost permission, since normal Git work
@@ -154,11 +157,11 @@ value stale.
 
 | Limit | Bound |
 | --- | --- |
-| Tree inventory | 1,000,000 source entries, 100,000 subdirectories and 100,000 names held across open directories, 20,000 each for metadata, events and checkpoints, 16,384 for a ledger, depth 64 |
+| Inventory | 100,000 candidate paths or non-Git entries, 20,000 each for metadata, events and checkpoints, 16,384 for a ledger, depth 64 |
 | Hints | 32 file or directory targets per registration, drained every 100 ms using kqueue on macOS or inotify on Linux |
 | Listener loss | Every event, overflow or read error requests reconciliation and watch replacement. Missing paths, failed watches, and entries outside the watch budget are covered by the periodic pass. |
 | Objects | The first 20,000 files of single objects. The rest is not compared. |
-| Processes | A refresh after a source edit starts one native query and 14 Git reads if the runtime answers with a snapshot. Without one it starts five and 18 for a plan with a saved checkpoint. Eight of the Git reads recheck the registration. A pass without a change starts two Git reads and no Python. So does the second look after a failed read. |
+| Processes | A Git source check normally runs three commands for settings, tracked changes and untracked names. Scoped verification inputs can add a fourth. Registration and baseline checks run separately. A stable pass starts no Python. |
 
 ## Verify
 

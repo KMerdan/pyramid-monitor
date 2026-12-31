@@ -87,13 +87,8 @@ answer in time. Once that is repaired the same ID goes on.
 | No access to | Noticed |
 | --- | --- |
 | The checkout, its repository or a directory above them, the parts of `.git` that identify it, `.pyramid` or a directory directly in it | With the next request, without one within about five seconds |
-| A deeper metadata directory, a visible change to source directory permissions or this plan's checkpoints | On the next pass. A timer checks every five seconds while idle. |
-| A file that a read opens | On a hint or the next full pass. For checkouts over 100,000 entries, the [idle source scan](../refresh/#work-and-detection-bounds) can wait up to two minutes plus one timer interval. |
+| A deeper metadata directory, a directory on a [candidate path](../refresh/README.md#work-and-detection-bounds), a file that a read opens or this plan's checkpoints | With the next pass. One starts every five seconds and takes as long as a read. |
 | Any of these only for a moment while a read runs | At the end of that read. Its result is discarded, whatever it was, and another read follows at once. |
-
-Between large source scans, the timer checks leaf directory attributes.
-A system policy that still permits that check but denies listing a directory
-without changing its attributes can take until the next full scan to detect.
 
 The [reader](../../adapter/pyramid/README.md#denied-access) lists what a read
 depends on. Losing the runtime or the ledger of `-codex-home` leaves the last

@@ -249,11 +249,12 @@ func (r *Reader) env() []string {
 
 type limitedOutput struct {
 	buf      bytes.Buffer
+	limit    int
 	exceeded bool
 }
 
 func (w *limitedOutput) Write(p []byte) (int, error) {
-	if len(p) > maxOutput-w.buf.Len() {
+	if len(p) > w.limit-w.buf.Len() {
 		w.exceeded = true
 		return 0, ErrLimit
 	}
@@ -264,9 +265,14 @@ func (w *limitedOutput) Write(p []byte) (int, error) {
 // wrote to standard error with the exit code. Only a caller that knows the
 // command's own failure replies may look at either.
 func execute(ctx context.Context, cmd *exec.Cmd) ([]byte, error) {
+	return capture(ctx, cmd, maxOutput, &limitedOutput{})
+}
+
+func capture(ctx context.Context, cmd *exec.Cmd, limit int, stderr *limitedOutput) ([]byte, error) {
 	cmd.WaitDelay = outputDelay
-	var stdout, stderr limitedOutput
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	stdout := limitedOutput{limit: limit}
+	stderr.limit = maxOutput
+	cmd.Stdout, cmd.Stderr = &stdout, stderr
 	err := cmd.Run()
 	if stdout.exceeded || stderr.exceeded {
 		return nil, ErrLimit

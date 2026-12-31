@@ -92,7 +92,7 @@ func start(parent context.Context, regs []*store.Registration, opts Options, cfg
 			stop()
 			return nil, nil, store.ErrScope
 		}
-		in := refresh.Inputs{Python: opts.Python, Runtime: opts.Runtime, CheckpointDir: opts.CheckpointDir, ActivityDir: opts.Activity, Receipts: opts.Receipts}
+		in := refresh.Inputs{Python: opts.Python, Runtime: opts.Runtime, CheckpointDir: opts.CheckpointDir, ActivityDir: opts.Activity, Receipts: opts.Receipts, UsageOnly: !native}
 		// Probes and the read run serially on this binding. The scheduler
 		// rechecks the stamp before committing an immutable publication.
 		var scoped history.View

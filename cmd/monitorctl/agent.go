@@ -64,8 +64,7 @@ func (m *manager) loaded() (bool, error) {
 	return false, errors.New("the loaded job could not be identified, leaving it untouched")
 }
 
-// Live readers answer interactive snapshot requests and run two bounded
-// checkout sweeps. Use launchd's standard scheduling for those jobs only.
+// Use standard scheduling for interactive snapshot requests.
 // Keep the original bytes when restoring another controller's release so
 // that it can still identify, stop and replace its own agent.
 func (m *manager) agentFor(s settings) []byte {
@@ -209,10 +208,7 @@ func (m *manager) activate(s settings) error {
 	if _, err := m.launch("bootstrap", m.domain, m.plist); err != nil {
 		return errors.New("could not start the managed agent")
 	}
-	// The first live reading includes two source sweeps under launchd's
-	// background scheduling. Allow the bounded two-minute refresh plus
-	// startup and one final health check.
-	if !wait(135*time.Second, func() bool {
+	if !wait(40*time.Second, func() bool {
 		active, err := m.loaded()
 		return err == nil && active && m.reachable(s)
 	}) {

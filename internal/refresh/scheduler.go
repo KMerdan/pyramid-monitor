@@ -76,22 +76,19 @@ type Binding[T any] struct {
 	// Guarded by s.mu. At most one queue entry or one running worker,
 	// plus a single bit requesting a follow-up after an in-flight read.
 	queued, running, pending bool
-	timerOnly                bool // the queued check can start with the smaller inputs
 	current                  Snapshot[T]
 	changed                  chan struct{}
 
 	// A single worker owns the source revision, the denials known at the start
 	// of its read and the reported failure. The listener owns OS handles.
-	revision    revision
-	dirs        []directory
-	sourceAfter time.Time // earliest unprompted full sweep of a large checkout
-	places      notes     // at the last probe
-	closed      []string  // objects that the last accepted read could not open
-	doubt       doubt
-	denials     uint64
-	failing     time.Time
-	noticed     string
-	targets     chan watchRequest
+	revision revision
+	places   notes    // at the last probe
+	closed   []string // objects that the last accepted read could not open
+	doubt    doubt
+	denials  uint64
+	failing  time.Time
+	noticed  string
+	targets  chan watchRequest
 }
 
 // doubt counts the answers in a row that were kept back although nobody can
@@ -137,6 +134,9 @@ func New[T any](cfg Config) (*Scheduler[T], error) {
 	}
 	if cfg.Interval == 0 {
 		cfg.Interval = 5 * time.Second
+	}
+	if cfg.Timeout == 0 {
+		cfg.Timeout = 30 * time.Second
 	}
 	s := &Scheduler[T]{cfg: cfg, active: make(map[string]*Binding[T])}
 	s.ready = sync.NewCond(&s.mu)
@@ -195,19 +195,7 @@ func (h *Binding[T]) Hint() {
 	h.enqueue()
 }
 
-// A timer tick needs no follow-up while a check is already under way.
-// A real hint, even if it arrives after the tick, always asks for all sources.
-func (h *Binding[T]) tick() {
-	h.s.mu.Lock()
-	defer h.s.mu.Unlock()
-	if !h.running && !h.queued {
-		h.enqueue()
-		h.timerOnly = true
-	}
-}
-
 func (h *Binding[T]) enqueue() {
-	h.timerOnly = false
 	if h.ctx.Err() != nil || h.queued {
 		return
 	}
@@ -238,10 +226,10 @@ func (s *Scheduler[T]) worker() {
 		s.stats.PeakRunning = max(s.stats.PeakRunning, s.stats.Running)
 		h.denials = h.reg.Denials() // first, so that a later one voids this read
 		h.dropVoid()
-		last, timerOnly := h.current, h.timerOnly
+		last := h.current
 		s.mu.Unlock()
 
-		result, err := h.poll(last, timerOnly)
+		result, err := h.poll(last)
 		if errors.Is(err, pyramid.ErrAccess) {
 			err = store.ErrAccess
 		}
@@ -310,50 +298,10 @@ func (h *Binding[T]) withdrawPriorPlan(seen revision) bool {
 	return true
 }
 
-// The default deadline includes two source sweeps. A background macOS
-// job can take most of the ordinary budget on one large sweep alone.
-// Keep the longer deadline fixed at the start, and lift the shorter one
-// only when the source inventory actually crosses the threshold.
-func attemptContext(parent context.Context, timeout time.Duration) (context.Context, context.CancelFunc, *time.Timer) {
-	if timeout != 0 {
-		ctx, cancel := context.WithTimeout(parent, timeout)
-		return ctx, cancel, nil
-	}
-	ctx, cancel := context.WithTimeout(parent, 2*time.Minute)
-	ordinary := time.AfterFunc(30*time.Second, cancel)
-	return ctx, func() { ordinary.Stop(); cancel() }, ordinary
-}
-
-func (h *Binding[T]) poll(last Snapshot[T], timerOnly bool) (*T, error) {
-	ctx, cancel, ordinary := attemptContext(h.ctx, h.s.cfg.Timeout)
+func (h *Binding[T]) poll(last Snapshot[T]) (*T, error) {
+	ctx, cancel := context.WithTimeout(h.ctx, h.s.cfg.Timeout)
 	defer cancel()
-	value, err := h.collect(ctx, last, timerOnly, ordinary)
-	if ctx.Err() == context.Canceled && h.ctx.Err() == nil && errors.Is(err, context.Canceled) {
-		return nil, context.DeadlineExceeded // ordinary timer expired
-	}
-	return value, err
-}
-
-func (h *Binding[T]) collect(ctx context.Context, last Snapshot[T], timerOnly bool, ordinary *time.Timer) (*T, error) {
-	// Between large source sweeps still reconcile the plan, checkpoints,
-	// Git, runtime and optional inputs. A short check can only skip work.
-	// Never read or publish from it, even on a meter-only change.
-	if timerOnly && !last.CheckedAt.IsZero() && !last.Stale && time.Now().Before(h.sourceAfter) {
-		now, seen, err := h.probe(ctx, false, nil)
-		if h.withdrawPriorPlan(now) {
-			last = Snapshot[T]{}
-		}
-		if err != nil {
-			return nil, err
-		}
-		now.source = h.revision.source
-		if now == h.revision && !h.gitChanged(seen.places, now, &last.Value) {
-			if same, err := unchangedDirs(ctx, h.dirs); err != nil || same {
-				return nil, err
-			}
-		}
-	}
-	before, seen, err := h.probe(ctx, true, ordinary)
+	before, seen, err := h.probe(ctx)
 	if h.withdrawPriorPlan(before) {
 		last = Snapshot[T]{}
 	}
@@ -378,8 +326,11 @@ func (h *Binding[T]) collect(ctx context.Context, last Snapshot[T], timerOnly bo
 	}
 	first := last.CheckedAt.IsZero()
 	changed := before.changes(h.revision, first, h.inputs)
+	// The last answer can lack what Git could not open or find then. Nothing
+	// else tells that it is there now.
 	objects := filepath.Join(before.Repository(), "objects")
-	changed.Git = changed.Git || h.gitChanged(seen.places, before, &last.Value)
+	changed.Git = changed.Git || h.places.touched(seen.places, nil) || slices.ContainsFunc(h.closed, func(path string) bool { return !denied(path) }) ||
+		lacks(&last.Value) && !maps.Equal(h.places.within(objects), seen.places.within(objects))
 	h.places = seen.places
 	var prev *T
 	if !first {
@@ -405,7 +356,7 @@ func (h *Binding[T]) collect(ctx context.Context, last Snapshot[T], timerOnly bo
 	// Look again whatever came out. Another plan may have taken the place
 	// meanwhile, and the earlier one must go now, not with the next poll. A
 	// failure, and even an answer, can also stem from a denial that is over.
-	after, again, late := h.probe(ctx, true, nil)
+	after, again, late := h.probe(ctx)
 	h.withdrawPriorPlan(after)
 	switch {
 	case voids(late):
@@ -416,7 +367,10 @@ func (h *Binding[T]) collect(ctx context.Context, last Snapshot[T], timerOnly bo
 		opened.look(after.Objects()...)
 	}
 	unsure := errors.Is(err, pyramid.ErrUnsure)
-	if h.lost(before, seen, again) || single.touched(opened, nil) || voids(err) && !unsure && late == nil && before != after {
+	// Recheck candidate parents during a read, without making unrelated
+	// directory churn a reason to recompute a stable snapshot between reads.
+	moved := before != after || !maps.Equal(seen.trees, again.trees)
+	if h.lost(before, seen, again) || single.touched(opened, nil) || voids(err) && !unsure && late == nil && moved {
 		return nil, errLate
 	}
 	if unsure {
@@ -428,8 +382,8 @@ func (h *Binding[T]) collect(ctx context.Context, last Snapshot[T], timerOnly bo
 	// A file of the repository that was written meanwhile can hide a denial,
 	// just as one of the project. Packs grow as long as a fetch runs, and only
 	// an answer that lacks a commit can come from those. See below.
-	if before != after || seen.activity.touched(again.activity, nil) || changed.Pyramid() && seen.places.rewritten(again.places, objects) {
-		return nil, errMoved
+	if moved || seen.activity.touched(again.activity, nil) || changed.Pyramid() && seen.places.rewritten(again.places, objects) {
+		return nil, h.hold(before, pyramid.ErrChanged)
 	}
 	// What was written to the repository meanwhile can hide that Git was kept
 	// out of it, or was the reason itself. That goes for the directories above
@@ -458,14 +412,6 @@ func (h *Binding[T]) collect(ctx context.Context, last Snapshot[T], timerOnly bo
 		h.closed = slices.DeleteFunc(slices.Collect(maps.Keys(opened)), func(path string) bool { return !denied(path) })
 	}
 	return &value, nil
-}
-
-// The last answer can lack what Git could not open or find then. Nothing
-// else tells that it is there now.
-func (h *Binding[T]) gitChanged(places notes, now revision, last *T) bool {
-	objects := filepath.Join(now.Repository(), "objects")
-	return h.places.touched(places, nil) || slices.ContainsFunc(h.closed, func(path string) bool { return !denied(path) }) ||
-		lacks(last) && !maps.Equal(h.places.within(objects), places.within(objects))
 }
 
 // lacks tells that Core missed a commit that this answer needed. Core cannot

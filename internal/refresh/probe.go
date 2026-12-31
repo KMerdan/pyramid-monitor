@@ -3,15 +3,14 @@ package refresh
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
-	"time"
 
 	"github.com/KMerdan/pyramid-monitor/adapter/pyramid"
 	"github.com/KMerdan/pyramid-monitor/internal/store"
@@ -23,7 +22,8 @@ import (
 // ActivityDir holds Core's record of model requests for all projects. Receipts
 // tells that the reader takes the project's own model receipts as well.
 type Inputs struct {
-	Receipts bool
+	Receipts  bool
+	UsageOnly bool // a meter or history without a native project reader
 	// ProbeHistory returns the projection stamp for this binding only.
 	ProbeHistory                                          func(context.Context) ([32]byte, error)
 	Runtime, Python, CheckpointDir, MeterDir, ActivityDir string
@@ -76,7 +76,7 @@ func (r revision) changes(old revision, first bool, in Inputs) Changes {
 // sight is what a probe saw besides the revision. Places are everything else
 // that a read depends on, mostly in the Git repository. Normal work changes
 // them all the time, so they are no part of the revision. Trees are the entries
-// of the metadata and the checkpoints and all directories of the checkout.
+// of the metadata and the checkpoints and directories leading to candidates.
 type sight struct {
 	targets       []target
 	places, trees notes
@@ -98,7 +98,7 @@ func (h *Binding[T]) lost(v revision, before, after sight) bool {
 	})
 }
 
-func (h *Binding[T]) probe(ctx context.Context, withSource bool, ordinary *time.Timer) (revision, sight, error) {
+func (h *Binding[T]) probe(ctx context.Context) (revision, sight, error) {
 	var v revision
 	var saw sight
 	if err := h.reg.Readable(ctx); err != nil {
@@ -131,36 +131,48 @@ func (h *Binding[T]) probe(ctx context.Context, withSource bool, ordinary *time.
 		stamp          *[32]byte
 		limit, watches int
 		skip           []string
-		noted, files   bool
+		noted          bool
 	}{
-		{meta, &v.publication, 20000, 5, []string{"events"}, true, true},
-		{filepath.Join(meta, "events"), &v.events, 20000, 1, nil, true, true},
-		{v.Workspace, &v.checkpoint, 20000, 5, nil, true, true},
-		{in.MeterDir, &v.meter, 16384, 1, nil, false, false},
-		{root, &v.source, maxSourceEntries, maxTargets, []string{".git", ".pyramid"}, true, false},
+		{meta, &v.publication, 20000, 5, []string{"events"}, true},
+		{filepath.Join(meta, "events"), &v.events, 20000, 1, nil, true},
+		{v.Workspace, &v.checkpoint, 20000, 5, nil, true},
+		{in.MeterDir, &v.meter, 16384, 1, nil, false},
 	} {
-		if tree.path == "" || tree.stamp == &v.source && !withSource {
+		if tree.path == "" || in.UsageOnly && tree.stamp != &v.meter {
 			continue
 		}
 		f.budget = min(maxTargets, len(f.targets)+tree.watches)
-		if tree.stamp == &v.source {
-			f.dirs = make([]directory, 0, len(h.dirs))
-			f.ordinary = ordinary
-		}
-		f.noteFiles = tree.files
 		f.note = func(path string, st *unix.Stat_t) {
-			if tree.files || tree.noted && st.Mode&unix.S_IFMT == unix.S_IFDIR {
+			if tree.noted {
 				saw.trees.add(path, st)
 			}
 		}
-		start := time.Now()
 		err := f.scan(tree.path, tree.stamp, tree.limit, tree.skip)
-		if tree.stamp == &v.source {
-			h.sourceAfter = sweepAfter(f.entries, start, time.Now())
-			h.dirs = f.dirs
-		}
 		if errors.Is(err, os.ErrPermission) && tree.path != in.MeterDir {
 			err = store.ErrAccess // to the project or this plan's checkpoints
+		}
+		if err != nil {
+			return v, saw, err
+		}
+	}
+	if !in.UsageOnly {
+		f.budget = maxTargets
+		f.note = func(path string, st *unix.Stat_t) {
+			if st.Mode&unix.S_IFMT == unix.S_IFDIR {
+				saw.trees.add(path, st)
+			}
+		}
+		if v.Repository() != "" {
+			var paths []string
+			paths, err = h.config().SourcePaths(ctx)
+			if err == nil {
+				err = f.candidates(root, paths, &v.source)
+			}
+		} else {
+			err = f.scan(root, &v.source, 100000, []string{".git", ".pyramid"})
+		}
+		if errors.Is(err, os.ErrPermission) {
+			err = store.ErrAccess
 		}
 		if err != nil {
 			return v, saw, err
@@ -192,54 +204,79 @@ func activity(dir string) (sum [32]byte) {
 	return sum
 }
 
-// Expensive, unprompted scans of large checkouts must not keep a worker
-// busy continuously. Only defer the source tree, at most two minutes.
-func sweepAfter(entries int, start, end time.Time) time.Time {
-	if entries <= ordinaryEntries {
-		return time.Time{}
-	}
-	return end.Add(min(2*time.Minute, 20*end.Sub(start)))
-}
-
-// Keep the live directory notes and names retained during recursion bounded
-// independently of the number of files streamed through the source stamp.
-const (
-	ordinaryEntries  = 100_000
-	maxSourceEntries = 1_000_000
-	maxDirectories   = 100_000
-	maxResidentNames = 100_000
-)
-
 type inventory struct {
-	ordinary  *time.Timer
-	dirs      []directory // non-nil only when recording the source tree
-	entries   int
-	noteFiles bool
-	ctx       context.Context
-	targets   []target
-	budget    int
-	note      func(string, *unix.Stat_t)
-}
-
-func (f *inventory) count(n int) {
-	f.entries += n
-	if f.ordinary != nil && f.entries > ordinaryEntries {
-		f.ordinary.Stop()
-		f.ordinary = nil
-	}
+	ctx     context.Context
+	targets []target
+	budget  int
+	note    func(string, *unix.Stat_t)
 }
 
 func (f *inventory) add(path string, st *unix.Stat_t) {
 	if len(f.targets) < f.budget && (st.Mode&unix.S_IFMT == unix.S_IFDIR || st.Mode&unix.S_IFMT == unix.S_IFREG) {
-		f.targets = append(f.targets, target{path, uint64(st.Dev), uint64(st.Ino)})
+		t := target{path, uint64(st.Dev), uint64(st.Ino)}
+		if !slices.Contains(f.targets, t) {
+			f.targets = append(f.targets, t)
+		}
 	}
+}
+
+// Dirty paths can stay dirty across edits. Compare their change times as
+// well, and check parents relative to the grant without following links.
+func (f *inventory) candidates(root string, paths []string, stamp *[32]byte) error {
+	h := sha256.New()
+	fd, err := unix.Open(root, unix.O_DIRECTORY|unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return err
+	}
+	defer unix.Close(fd)
+	var st unix.Stat_t
+	if err = unix.Fstat(fd, &st); err != nil {
+		return err
+	}
+	f.add(root, &st)
+	f.note(root, &st)
+	for _, name := range paths {
+		if err := f.ctx.Err(); err != nil {
+			return err
+		}
+		if err := f.candidate(fd, root, name, 0, &st); err != nil {
+			if !os.IsNotExist(err) && !errors.Is(err, unix.ENOTDIR) && !errors.Is(err, unix.ELOOP) {
+				return err
+			}
+			st = unix.Stat_t{}
+		}
+		fmt.Fprintf(h, "%q %d %d %d %d %d %d\n", name, st.Dev, st.Ino, st.Mode, st.Size, st.Ctim.Sec, st.Ctim.Nsec)
+	}
+	h.Sum(stamp[:0])
+	return nil
+}
+
+func (f *inventory) candidate(parent int, dir, rel string, depth int, st *unix.Stat_t) error {
+	if depth >= 64 {
+		return pyramid.ErrLimit
+	}
+	name, rest, more := strings.Cut(rel, "/")
+	path := filepath.Join(dir, name)
+	if err := unix.Fstatat(parent, name, st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		return err
+	}
+	f.add(path, st)
+	f.note(path, st)
+	if !more || st.Mode&unix.S_IFMT != unix.S_IFDIR {
+		return nil
+	}
+	fd, err := unix.Openat(parent, name, unix.O_DIRECTORY|unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return err
+	}
+	defer unix.Close(fd)
+	return f.candidate(fd, path, rest, depth+1, st)
 }
 
 // Fingerprint names and stat metadata, including ctime so an in-place edit
 // with a restored mtime still invalidates. Never open the source files or
 // follow a symlink while walking the tree.
 func (f *inventory) scan(path string, stamp *[32]byte, remaining int, skip []string) error {
-	f.entries = 0
 	var root unix.Stat_t
 	if err := unix.Lstat(path, &root); os.IsNotExist(err) {
 		return nil // missing is a distinct stamp, including before first use
@@ -254,10 +291,6 @@ func (f *inventory) scan(path string, stamp *[32]byte, remaining int, skip []str
 		return store.ErrScope
 	}
 	h := sha256.New()
-	namesLeft, dirsLeft := maxResidentNames, maxDirectories
-	// Length-prefixed raw names and fixed-width fields keep the stream
-	// unambiguous without formatting every file or storing its full path.
-	buf := make([]byte, 0, 8*8+256)
 	var walk func(int, string, string, *unix.Stat_t, int) error
 	walk = func(parent int, name, path string, st *unix.Stat_t, depth int) error {
 		if err := f.ctx.Err(); err != nil {
@@ -266,30 +299,11 @@ func (f *inventory) scan(path string, stamp *[32]byte, remaining int, skip []str
 		if depth > 64 {
 			return pyramid.ErrLimit
 		}
-		buf = buf[:0]
-		for _, field := range [...]uint64{
-			uint64(depth), uint64(len(name)), uint64(st.Dev), uint64(st.Ino),
-			uint64(st.Mode), uint64(st.Size), uint64(st.Ctim.Sec), uint64(st.Ctim.Nsec),
-		} {
-			buf = binary.LittleEndian.AppendUint64(buf, field)
-		}
-		buf = append(buf, name...)
-		h.Write(buf)
-		if path != "" {
-			f.add(path, st)
-			f.note(path, st)
-		}
+		fmt.Fprintf(h, "%d %q %d %d %d %d %d %d\n", depth, name, st.Dev, st.Ino, st.Mode, st.Size, st.Ctim.Sec, st.Ctim.Nsec)
+		f.add(path, st)
+		f.note(path, st)
 		if st.Mode&unix.S_IFMT != unix.S_IFDIR {
 			return nil
-		}
-		if depth > 0 {
-			dirsLeft--
-			if dirsLeft < 0 {
-				return pyramid.ErrLimit
-			}
-		}
-		if f.dirs != nil {
-			f.dirs = append(f.dirs, describe(name, depth, st))
 		}
 		fd, err := unix.Openat(parent, name, unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_RDONLY|unix.O_CLOEXEC, 0)
 		if err != nil {
@@ -297,48 +311,27 @@ func (f *inventory) scan(path string, stamp *[32]byte, remaining int, skip []str
 		}
 		dir := os.NewFile(uintptr(fd), path)
 		defer dir.Close()
-		var names []string
-		for {
-			if err := f.ctx.Err(); err != nil {
-				return err
-			}
-			batch, err := dir.Readdirnames(min(1024, min(namesLeft, remaining)+1))
-			if err != nil && err != io.EOF {
-				return err
-			}
-			f.count(len(batch))
-			remaining -= len(batch)
-			namesLeft -= len(batch)
-			if remaining < 0 || namesLeft < 0 {
-				return pyramid.ErrLimit
-			}
-			if names == nil {
-				names = batch
-			} else {
-				names = append(names, batch...)
-			}
-			if err == io.EOF {
-				break
-			}
+		names, err := dir.Readdirnames(remaining + 1)
+		if err != nil && err != io.EOF {
+			return err
+		}
+		remaining -= len(names)
+		if remaining < 0 {
+			return pyramid.ErrLimit
 		}
 		slices.Sort(names)
-		var next unix.Stat_t
 		for _, child := range names {
 			if depth == 0 && slices.Contains(skip, child) {
 				continue
 			}
+			var next unix.Stat_t
 			if err := unix.Fstatat(fd, child, &next, unix.AT_SYMLINK_NOFOLLOW); err != nil {
 				return err
 			}
-			var childPath string
-			if next.Mode&unix.S_IFMT == unix.S_IFDIR || f.noteFiles || len(f.targets) < f.budget {
-				childPath = filepath.Join(path, child)
-			}
-			if err := walk(fd, child, childPath, &next, depth+1); err != nil {
+			if err := walk(fd, child, filepath.Join(path, child), &next, depth+1); err != nil {
 				return err
 			}
 		}
-		namesLeft += len(names)
 		return nil
 	}
 	if err := walk(unix.AT_FDCWD, path, path, &root, 0); err != nil {

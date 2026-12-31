@@ -45,7 +45,7 @@ func (h *Binding[T]) listen() {
 			h.Close()
 			return
 		case <-reconcile.C:
-			h.tick()
+			h.Hint()
 		case update := <-h.targets:
 			if w == nil || !slices.Equal(current, update.paths) {
 				if w != nil {
