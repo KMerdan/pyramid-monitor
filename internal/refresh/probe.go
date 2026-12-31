@@ -98,7 +98,7 @@ func (h *Binding[T]) lost(v revision, before, after sight) bool {
 	})
 }
 
-func (h *Binding[T]) probe(ctx context.Context, withSource bool) (revision, sight, error) {
+func (h *Binding[T]) probe(ctx context.Context, withSource bool, ordinary *time.Timer) (revision, sight, error) {
 	var v revision
 	var saw sight
 	if err := h.reg.Readable(ctx); err != nil {
@@ -145,6 +145,7 @@ func (h *Binding[T]) probe(ctx context.Context, withSource bool) (revision, sigh
 		f.budget = min(maxTargets, len(f.targets)+tree.watches)
 		if tree.stamp == &v.source {
 			f.dirs = make([]directory, 0, len(h.dirs))
+			f.ordinary = ordinary
 		}
 		f.noteFiles = tree.files
 		f.note = func(path string, st *unix.Stat_t) {
@@ -194,7 +195,7 @@ func activity(dir string) (sum [32]byte) {
 // Expensive, unprompted scans of large checkouts must not keep a worker
 // busy continuously. Only defer the source tree, at most two minutes.
 func sweepAfter(entries int, start, end time.Time) time.Time {
-	if entries <= 100_000 {
+	if entries <= ordinaryEntries {
 		return time.Time{}
 	}
 	return end.Add(min(2*time.Minute, 20*end.Sub(start)))
@@ -203,12 +204,14 @@ func sweepAfter(entries int, start, end time.Time) time.Time {
 // Keep the live directory notes and names retained during recursion bounded
 // independently of the number of files streamed through the source stamp.
 const (
+	ordinaryEntries  = 100_000
 	maxSourceEntries = 1_000_000
 	maxDirectories   = 100_000
 	maxResidentNames = 100_000
 )
 
 type inventory struct {
+	ordinary  *time.Timer
 	dirs      []directory // non-nil only when recording the source tree
 	entries   int
 	noteFiles bool
@@ -216,6 +219,14 @@ type inventory struct {
 	targets   []target
 	budget    int
 	note      func(string, *unix.Stat_t)
+}
+
+func (f *inventory) count(n int) {
+	f.entries += n
+	if f.ordinary != nil && f.entries > ordinaryEntries {
+		f.ordinary.Stop()
+		f.ordinary = nil
+	}
 }
 
 func (f *inventory) add(path string, st *unix.Stat_t) {
@@ -295,7 +306,7 @@ func (f *inventory) scan(path string, stamp *[32]byte, remaining int, skip []str
 			if err != nil && err != io.EOF {
 				return err
 			}
-			f.entries += len(batch)
+			f.count(len(batch))
 			remaining -= len(batch)
 			namesLeft -= len(batch)
 			if remaining < 0 || namesLeft < 0 {

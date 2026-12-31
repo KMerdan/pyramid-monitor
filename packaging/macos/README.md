@@ -106,7 +106,9 @@ The controller checks all three binaries before stopping a running agent.
 For a start, the target daemon holds the registry lock and rehearses its
 migrations on a temporary private copy, including SQLite sidecars. The
 controller atomically switches the version link and verifies a live snapshot
-before committing the new settings. An activation failure attempts to restore
+before committing the new settings. It waits up to 135 seconds for that
+first snapshot, allowing two full sweeps of a large checkout at background
+priority. An activation failure attempts to restore
 the previous configuration. A stopped service stays stopped during updates.
 Its migration rehearsal runs on the next start.
 

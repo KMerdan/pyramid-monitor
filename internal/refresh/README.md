@@ -103,8 +103,10 @@ unused settings empty. Never derive any of these paths from a client.
 
 The default pool runs three workers. Each binding occupies one FIFO slot or
 one worker. A running binding can request one follow-up at the tail. Each
-attempt has a 30-second cooperative deadline. `Stats()` reports current
-and peak queue and worker counts.
+attempt has a 30-second cooperative deadline. Once the source inventory
+passes 100,000 entries, the default deadline is two minutes from the start
+of the same attempt. A configured timeout and cancellation always apply.
+`Stats()` reports current and peak queue and worker counts.
 
 On startup, on a hint and by default every five seconds, check the
 registration, Git HEAD and commit, optional installation, source tree,

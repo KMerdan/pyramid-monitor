@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/KMerdan/pyramid-monitor/adapter/pyramid"
@@ -205,4 +206,36 @@ func TestDirectoryReplacement(t *testing.T) {
 	if same {
 		t.Fatal("accepted replacement symlink")
 	}
+}
+
+func TestLargeSweepDeadlines(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		parent, stop := context.WithCancel(t.Context())
+		defer stop()
+		check := func(limit time.Duration, entries int) context.Context {
+			ctx, cancel, ordinary := attemptContext(parent, limit)
+			t.Cleanup(cancel)
+			f := inventory{ordinary: ordinary}
+			f.count(entries)
+			return ctx
+		}
+		normal := check(0, ordinaryEntries)
+		large := check(0, ordinaryEntries+1)
+		explicit := check(time.Second, ordinaryEntries+1)
+		time.Sleep(30 * time.Second)
+		synctest.Wait()
+		if normal.Err() == nil || large.Err() != nil || explicit.Err() != context.DeadlineExceeded {
+			t.Fatalf("ordinary %v, large %v, explicit %v", normal.Err(), large.Err(), explicit.Err())
+		}
+		time.Sleep(90 * time.Second)
+		synctest.Wait()
+		if large.Err() != context.DeadlineExceeded {
+			t.Fatal("large scan has no hard deadline")
+		}
+		canceled := check(0, ordinaryEntries+1)
+		stop()
+		if canceled.Err() != context.Canceled {
+			t.Fatal("lost shutdown during large scan")
+		}
+	})
 }

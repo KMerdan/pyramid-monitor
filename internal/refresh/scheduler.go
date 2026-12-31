@@ -138,9 +138,6 @@ func New[T any](cfg Config) (*Scheduler[T], error) {
 	if cfg.Interval == 0 {
 		cfg.Interval = 5 * time.Second
 	}
-	if cfg.Timeout == 0 {
-		cfg.Timeout = 30 * time.Second
-	}
 	s := &Scheduler[T]{cfg: cfg, active: make(map[string]*Binding[T])}
 	s.ready = sync.NewCond(&s.mu)
 	for range cfg.Workers {
@@ -313,14 +310,36 @@ func (h *Binding[T]) withdrawPriorPlan(seen revision) bool {
 	return true
 }
 
+// The default deadline includes two source sweeps. A background macOS
+// job can take most of the ordinary budget on one large sweep alone.
+// Keep the longer deadline fixed at the start, and lift the shorter one
+// only when the source inventory actually crosses the threshold.
+func attemptContext(parent context.Context, timeout time.Duration) (context.Context, context.CancelFunc, *time.Timer) {
+	if timeout != 0 {
+		ctx, cancel := context.WithTimeout(parent, timeout)
+		return ctx, cancel, nil
+	}
+	ctx, cancel := context.WithTimeout(parent, 2*time.Minute)
+	ordinary := time.AfterFunc(30*time.Second, cancel)
+	return ctx, func() { ordinary.Stop(); cancel() }, ordinary
+}
+
 func (h *Binding[T]) poll(last Snapshot[T], timerOnly bool) (*T, error) {
-	ctx, cancel := context.WithTimeout(h.ctx, h.s.cfg.Timeout)
+	ctx, cancel, ordinary := attemptContext(h.ctx, h.s.cfg.Timeout)
 	defer cancel()
+	value, err := h.collect(ctx, last, timerOnly, ordinary)
+	if ctx.Err() == context.Canceled && h.ctx.Err() == nil && errors.Is(err, context.Canceled) {
+		return nil, context.DeadlineExceeded // ordinary timer expired
+	}
+	return value, err
+}
+
+func (h *Binding[T]) collect(ctx context.Context, last Snapshot[T], timerOnly bool, ordinary *time.Timer) (*T, error) {
 	// Between large source sweeps still reconcile the plan, checkpoints,
 	// Git, runtime and optional inputs. A short check can only skip work.
 	// Never read or publish from it, even on a meter-only change.
 	if timerOnly && !last.CheckedAt.IsZero() && !last.Stale && time.Now().Before(h.sourceAfter) {
-		now, seen, err := h.probe(ctx, false)
+		now, seen, err := h.probe(ctx, false, nil)
 		if h.withdrawPriorPlan(now) {
 			last = Snapshot[T]{}
 		}
@@ -334,7 +353,7 @@ func (h *Binding[T]) poll(last Snapshot[T], timerOnly bool) (*T, error) {
 			}
 		}
 	}
-	before, seen, err := h.probe(ctx, true)
+	before, seen, err := h.probe(ctx, true, ordinary)
 	if h.withdrawPriorPlan(before) {
 		last = Snapshot[T]{}
 	}
@@ -386,7 +405,7 @@ func (h *Binding[T]) poll(last Snapshot[T], timerOnly bool) (*T, error) {
 	// Look again whatever came out. Another plan may have taken the place
 	// meanwhile, and the earlier one must go now, not with the next poll. A
 	// failure, and even an answer, can also stem from a denial that is over.
-	after, again, late := h.probe(ctx, true)
+	after, again, late := h.probe(ctx, true, nil)
 	h.withdrawPriorPlan(after)
 	switch {
 	case voids(late):
