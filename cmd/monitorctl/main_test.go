@@ -101,3 +101,37 @@ func TestHistorySourcesAreExplicitAndRepeatable(t *testing.T) {
 		}
 	}
 }
+
+func TestLiveAgentTransition(t *testing.T) {
+	m := newManager(tempHome(t), "", "v0.14.0", nil)
+	lock, err := m.lock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	grant := []string{"-grant", strings.Repeat("a", 32) + "=/checkout"}
+	live := settings{Current: m.version, Args: append(grant, "-runtime", "/runtime", "-python", "/python", "-checkpoints", "/checkpoints")}
+	prior := live
+	prior.Current = "v0.13.0"
+	standard, background := m.agentFor(live), m.agentFor(prior)
+	if bytes.Equal(background, standard) || !bytes.Equal(standard, bytes.Replace(background, []byte("<string>Background</string>"), []byte("<string>Standard</string>"), 1)) {
+		t.Fatal("unexpected change to managed launch agent")
+	}
+	check := func(s settings, data []byte, want bool) {
+		t.Helper()
+		if err := atomicFile(m.plist, data); err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := m.plistPresent(s); ok != want || (err == nil) != want {
+			t.Fatalf("managed agent: %t, %v", ok, err)
+		}
+	}
+	check(prior, background, true)
+	check(prior, standard, true)
+	check(live, standard, true)
+	check(live, bytes.Replace(standard, []byte("/checkout"), []byte("/other"), 1), false)
+	check(live, bytes.Replace(standard, []byte("Standard</string>"), []byte("Interactive</string>"), 1), false)
+	history := settings{Current: m.version, Args: grant}
+	check(history, m.agentFor(history), true)
+	check(history, m.agentBytes(grant, true), false)
+}

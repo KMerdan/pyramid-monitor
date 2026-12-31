@@ -83,7 +83,10 @@ or names the command that does. Monitor never does this itself.
 | `uninstall` | Validate managed releases, stop the job, remove its plist, checksummed files and settings. Keep registration history and all external collectors. |
 
 The job label is `io.github.kmerdan.pyramid-monitor` in the current
-`gui/UID` launchd domain. Login starts the enabled agent. KeepAlive requests
+`gui/UID` launchd domain. Login starts the enabled agent. With
+`-runtime`, the job uses standard macOS scheduling so that live requests
+can complete during large scans. A history-only job keeps background
+scheduling. Rollback writes the older agent format for compatibility. KeepAlive requests
 a restart after a crash, throttled to 15 seconds. On a second start the
 exclusive registry lock protects the running service. On restart the daemon
 can remove a dead socket owned by this user. Never remove a live socket
@@ -107,8 +110,7 @@ For a start, the target daemon holds the registry lock and rehearses its
 migrations on a temporary private copy, including SQLite sidecars. The
 controller atomically switches the version link and verifies a live snapshot
 before committing the new settings. It waits up to 135 seconds for that
-first snapshot, allowing two full sweeps of a large checkout at background
-priority. An activation failure attempts to restore
+first snapshot, allowing two full sweeps of a large checkout. An activation failure attempts to restore
 the previous configuration. A stopped service stays stopped during updates.
 Its migration rehearsal runs on the next start.
 

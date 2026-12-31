@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -63,7 +64,19 @@ func (m *manager) loaded() (bool, error) {
 	return false, errors.New("the loaded job could not be identified, leaving it untouched")
 }
 
-func (m *manager) agent(args []string) []byte {
+// Live readers answer interactive snapshot requests and run two bounded
+// checkout sweeps. Use launchd's standard scheduling for those jobs only.
+// Keep the original bytes when restoring another controller's release so
+// that it can still identify, stop and replace its own agent.
+func (m *manager) agentFor(s settings) []byte {
+	return m.agentBytes(s.Args, s.Current == m.version && slices.Contains(s.Args, "-runtime"))
+}
+
+func (m *manager) agentBytes(args []string, live bool) []byte {
+	kind := "Background"
+	if live {
+		kind = "Standard"
+	}
 	var buf bytes.Buffer
 	buf.WriteString(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -84,7 +97,7 @@ func (m *manager) agent(args []string) []byte {
 <key>KeepAlive</key><true/>
 <key>ThrottleInterval</key><integer>15</integer>
 <key>ExitTimeOut</key><integer>30</integer>
-<key>ProcessType</key><string>Background</string>
+<key>ProcessType</key><string>` + kind + `</string>
 <key>Umask</key><integer>63</integer>
 <key>StandardOutPath</key><string>/dev/null</string>
 <key>StandardErrorPath</key><string>/dev/null</string>
@@ -98,7 +111,10 @@ func (m *manager) plistPresent(s settings) (bool, error) {
 	if os.IsNotExist(err) {
 		return false, nil
 	}
-	if err != nil || !bytes.Equal(b, m.agent(s.Args)) {
+	// An update can meet either the legacy launch agent or a live one
+	// from a previous version. Match the exact arguments and all other keys.
+	if err != nil || !(bytes.Equal(b, m.agentBytes(s.Args, false)) ||
+		slices.Contains(s.Args, "-runtime") && bytes.Equal(b, m.agentBytes(s.Args, true))) {
 		return false, errors.New("unrecognized agent file, leaving it untouched")
 	}
 	return true, nil
@@ -187,7 +203,7 @@ func (m *manager) activate(s settings) error {
 	if !s.Enabled {
 		return nil
 	}
-	if err := atomicFile(m.plist, m.agent(s.Args)); err != nil {
+	if err := atomicFile(m.plist, m.agentFor(s)); err != nil {
 		return err
 	}
 	if _, err := m.launch("bootstrap", m.domain, m.plist); err != nil {

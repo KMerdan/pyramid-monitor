@@ -51,7 +51,7 @@ func cleanupFixture(t *testing.T) *manager {
 	if err := m.save(s); err != nil {
 		t.Fatal(err)
 	}
-	if err := atomicFile(m.plist, m.agent(s.Args)); err != nil {
+	if err := atomicFile(m.plist, m.agentFor(s)); err != nil {
 		t.Fatal(err)
 	}
 	return m
