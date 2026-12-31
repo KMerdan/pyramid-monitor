@@ -106,15 +106,27 @@ one worker. A running binding can request one follow-up at the tail. Each
 attempt has a 30-second cooperative deadline. `Stats()` reports current
 and peak queue and worker counts.
 
-Every five seconds, on startup and on a hint, check the registration, Git
-HEAD and commit, optional installation, source tree, Pyramid metadata and
-events, plan-scoped checkpoints, optional meter and optional record of model
-requests. Compare names and file metadata including inode and change time.
+On startup, on a hint and by default every five seconds, check the
+registration, Git HEAD and commit, optional installation, source tree,
+Pyramid metadata and events, plan-scoped checkpoints, optional meter and
+optional record of model requests. Timer ticks coalesce with a queued or
+running check. A hint still requests a full check. Compare names and file
+metadata including inode and change time.
 The traversal reads no source bodies and skips the top-level Git object
 store. An unchanged successful stamp skips the adapter. Compare again after a
 read to discard a candidate spanning a change. These are point-in-time checks
 on a trusted local filesystem. A change that restores all observed stamps is
 undetectable.
+
+For a checkout over 100,000 entries with a current reading, space idle
+source sweeps by 20 times the cost of the last sweep, up to two minutes.
+Each intervening tick still checks the other inputs and the identities,
+modes and change times of the source directories. A difference triggers a
+full pass. A short check alone can never publish a new reading. An in-place
+file edit outside the watch set can wait until the next full pass. That
+pass includes dependency directories and files ignored by Git. The first
+read, stale readings, hints and both checks around a read always include
+the source files.
 
 The parts of the repository that a read [depends on](../../adapter/pyramid/README.md#denied-access)
 are compared as well, but only for a lost permission, since normal Git work
@@ -140,7 +152,7 @@ value stale.
 
 | Limit | Bound |
 | --- | --- |
-| Tree inventory | 100,000 source entries, 20,000 each for metadata, events and checkpoints, 16,384 for a ledger, depth 64 |
+| Tree inventory | 1,000,000 source entries, 100,000 subdirectories and 100,000 names held across open directories, 20,000 each for metadata, events and checkpoints, 16,384 for a ledger, depth 64 |
 | Hints | 32 file or directory targets per registration, drained every 100 ms using kqueue on macOS or inotify on Linux |
 | Listener loss | Every event, overflow or read error requests reconciliation and watch replacement. Missing paths, failed watches, and entries outside the watch budget are covered by the periodic pass. |
 | Objects | The first 20,000 files of single objects. The rest is not compared. |

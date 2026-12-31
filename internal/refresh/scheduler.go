@@ -76,19 +76,22 @@ type Binding[T any] struct {
 	// Guarded by s.mu. At most one queue entry or one running worker,
 	// plus a single bit requesting a follow-up after an in-flight read.
 	queued, running, pending bool
+	timerOnly                bool // the queued check can start with the smaller inputs
 	current                  Snapshot[T]
 	changed                  chan struct{}
 
 	// A single worker owns the source revision, the denials known at the start
 	// of its read and the reported failure. The listener owns OS handles.
-	revision revision
-	places   notes    // at the last probe
-	closed   []string // objects that the last accepted read could not open
-	doubt    doubt
-	denials  uint64
-	failing  time.Time
-	noticed  string
-	targets  chan watchRequest
+	revision    revision
+	dirs        []directory
+	sourceAfter time.Time // earliest unprompted full sweep of a large checkout
+	places      notes     // at the last probe
+	closed      []string  // objects that the last accepted read could not open
+	doubt       doubt
+	denials     uint64
+	failing     time.Time
+	noticed     string
+	targets     chan watchRequest
 }
 
 // doubt counts the answers in a row that were kept back although nobody can
@@ -195,7 +198,19 @@ func (h *Binding[T]) Hint() {
 	h.enqueue()
 }
 
+// A timer tick needs no follow-up while a check is already under way.
+// A real hint, even if it arrives after the tick, always asks for all sources.
+func (h *Binding[T]) tick() {
+	h.s.mu.Lock()
+	defer h.s.mu.Unlock()
+	if !h.running && !h.queued {
+		h.enqueue()
+		h.timerOnly = true
+	}
+}
+
 func (h *Binding[T]) enqueue() {
+	h.timerOnly = false
 	if h.ctx.Err() != nil || h.queued {
 		return
 	}
@@ -226,10 +241,10 @@ func (s *Scheduler[T]) worker() {
 		s.stats.PeakRunning = max(s.stats.PeakRunning, s.stats.Running)
 		h.denials = h.reg.Denials() // first, so that a later one voids this read
 		h.dropVoid()
-		last := h.current
+		last, timerOnly := h.current, h.timerOnly
 		s.mu.Unlock()
 
-		result, err := h.poll(last)
+		result, err := h.poll(last, timerOnly)
 		if errors.Is(err, pyramid.ErrAccess) {
 			err = store.ErrAccess
 		}
@@ -298,10 +313,28 @@ func (h *Binding[T]) withdrawPriorPlan(seen revision) bool {
 	return true
 }
 
-func (h *Binding[T]) poll(last Snapshot[T]) (*T, error) {
+func (h *Binding[T]) poll(last Snapshot[T], timerOnly bool) (*T, error) {
 	ctx, cancel := context.WithTimeout(h.ctx, h.s.cfg.Timeout)
 	defer cancel()
-	before, seen, err := h.probe(ctx)
+	// Between large source sweeps still reconcile the plan, checkpoints,
+	// Git, runtime and optional inputs. A short check can only skip work.
+	// Never read or publish from it, even on a meter-only change.
+	if timerOnly && !last.CheckedAt.IsZero() && !last.Stale && time.Now().Before(h.sourceAfter) {
+		now, seen, err := h.probe(ctx, false)
+		if h.withdrawPriorPlan(now) {
+			last = Snapshot[T]{}
+		}
+		if err != nil {
+			return nil, err
+		}
+		now.source = h.revision.source
+		if now == h.revision && !h.gitChanged(seen.places, now, &last.Value) {
+			if same, err := unchangedDirs(ctx, h.dirs); err != nil || same {
+				return nil, err
+			}
+		}
+	}
+	before, seen, err := h.probe(ctx, true)
 	if h.withdrawPriorPlan(before) {
 		last = Snapshot[T]{}
 	}
@@ -326,11 +359,8 @@ func (h *Binding[T]) poll(last Snapshot[T]) (*T, error) {
 	}
 	first := last.CheckedAt.IsZero()
 	changed := before.changes(h.revision, first, h.inputs)
-	// The last answer can lack what Git could not open or find then. Nothing
-	// else tells that it is there now.
 	objects := filepath.Join(before.Repository(), "objects")
-	changed.Git = changed.Git || h.places.touched(seen.places, nil) || slices.ContainsFunc(h.closed, func(path string) bool { return !denied(path) }) ||
-		lacks(&last.Value) && !maps.Equal(h.places.within(objects), seen.places.within(objects))
+	changed.Git = changed.Git || h.gitChanged(seen.places, before, &last.Value)
 	h.places = seen.places
 	var prev *T
 	if !first {
@@ -356,7 +386,7 @@ func (h *Binding[T]) poll(last Snapshot[T]) (*T, error) {
 	// Look again whatever came out. Another plan may have taken the place
 	// meanwhile, and the earlier one must go now, not with the next poll. A
 	// failure, and even an answer, can also stem from a denial that is over.
-	after, again, late := h.probe(ctx)
+	after, again, late := h.probe(ctx, true)
 	h.withdrawPriorPlan(after)
 	switch {
 	case voids(late):
@@ -409,6 +439,14 @@ func (h *Binding[T]) poll(last Snapshot[T]) (*T, error) {
 		h.closed = slices.DeleteFunc(slices.Collect(maps.Keys(opened)), func(path string) bool { return !denied(path) })
 	}
 	return &value, nil
+}
+
+// The last answer can lack what Git could not open or find then. Nothing
+// else tells that it is there now.
+func (h *Binding[T]) gitChanged(places notes, now revision, last *T) bool {
+	objects := filepath.Join(now.Repository(), "objects")
+	return h.places.touched(places, nil) || slices.ContainsFunc(h.closed, func(path string) bool { return !denied(path) }) ||
+		lacks(last) && !maps.Equal(h.places.within(objects), places.within(objects))
 }
 
 // lacks tells that Core missed a commit that this answer needed. Core cannot
