@@ -78,6 +78,20 @@ func TestMeasurementsReadWithoutGate(t *testing.T) {
 		older.Task != "" || older.RunID == "TASK-1" || older.Tests.Failed != 1 || older.Coverage.Total != 0 {
 		t.Fatal("measurement selection, projection or values")
 	}
+	reports := after.TestReports(fixedClock)
+	if len(reports) != 2 || reports[0].Data.Attempt != 2 || reports[0].Data.Passed != 4 ||
+		reports[0].Time.Format("2006-01-02T15:04:05Z") != current.CompletedAt || reports[1].Data.Failed != 1 ||
+		reports[0].Provenance != (Provenance{"vitest", "measured"}) || reports[1].Provenance != (Provenance{"junit", "measured"}) ||
+		reports[0].Data.Run == reports[1].Data.Run || len(reports[0].Data.Run) != 64 || len(before.TestReports(fixedClock)) != 0 {
+		t.Fatal("expected exactly the two dated imports, without log rounds")
+	}
+	saved, err := json.Marshal(reports)
+	must(t, err)
+	for _, s := range []string{"PRIVATE", "TASK-1", "PLAN-", "CTX-", current.RunID, ref, "模块", before.Revision.Commit, "coverage"} {
+		if strings.Contains(string(saved), s) {
+			t.Fatalf("private test report retained %q", s)
+		}
+	}
 	wire, err := json.Marshal(after)
 	must(t, err)
 	for _, s := range []string{"vitest", "模块", "PRIVATE", "TestHistory", "Measurements", "proof-artifacts"} {
@@ -87,7 +101,7 @@ func TestMeasurementsReadWithoutGate(t *testing.T) {
 	}
 	gitSetup(t, cfg.Root, "commit", "--allow-empty", "-qm", "unrelated change")
 	stale := log.poll(reader, 5)
-	if stale.MeasurementIssue != "stale" || len(stale.Measurements) != 0 || !slices.Equal(stale.TestHistory, want) {
+	if stale.MeasurementIssue != "stale" || len(stale.Measurements) != 0 || len(stale.TestReports(fixedClock)) != 0 || !slices.Equal(stale.TestHistory, want) {
 		t.Fatal("a new commit must invalidate the imported report and retain proof history")
 	}
 	log.cfg.Panel = false

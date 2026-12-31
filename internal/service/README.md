@@ -38,9 +38,10 @@ worktrees. Every grant using this reader requires a Git checkout with pinned
 - Add `-activity DIR` to count the model requests that Pyramid Task recorded
   for the registered plan. `DIR` is its private usage directory and covers all
   projects of this user. Pyramid Task itself reads it without a write and
-  returns totals only, no request, cost or session. Without this option or
-  with a runtime that has no such report the counts stay unavailable. The
-  macOS service manager does not accept this option yet.
+  returns counts for the bound plan only. Runtimes that capture Codex
+  worker turns also report measured subtotals. No prompts or session
+  identifiers enter this path. The macOS service manager accepts the same
+  flag with a runtime. Omit it to leave this private source disabled.
 - Supply [explicit local history paths](../../adapter/history/) to include
   ordinary Codex, Claude Code or OpenCode activity in snapshots and reports.
   These inputs also work without the runtime or request hook.

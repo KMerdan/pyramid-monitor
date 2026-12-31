@@ -167,6 +167,9 @@ func start(parent context.Context, regs []*store.Registration, opts Options, cfg
 			if opts.Account != "" {
 				out.metrics["meter.codex"] = known(1)
 			}
+			if opts.Activity != "" {
+				out.metrics["meter.worker"] = known(1)
+			}
 			if opts.Receipts {
 				out.metrics["meter.receipts"] = known(1)
 			}
@@ -177,6 +180,9 @@ func start(parent context.Context, regs []*store.Registration, opts Options, cfg
 		}
 		commit := func(ctx context.Context, v *sample) error {
 			if err := ingest.Publication(ctx, reg, v.native.Observations, v.counters); err != nil {
+				return err
+			}
+			if err := ingest.TestReports(ctx, reg, v.native.TestReports(v.observed)); err != nil {
 				return err
 			}
 			state, err := reg.Snapshot(ctx)

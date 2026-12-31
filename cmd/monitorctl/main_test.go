@@ -26,11 +26,12 @@ func tempHome(t *testing.T) string {
 
 func TestExplicitOnly(t *testing.T) {
 	grant := strings.Repeat("1", 32) + "=/some & path"
-	allowed := []string{"-grant", grant, "-runtime", "/runtime", "-python", "/python", "-checkpoints", "/state", "-receipts", "-codex-home", "/account"}
+	allowed := []string{"-grant", grant, "-runtime", "/runtime", "-python", "/python", "-checkpoints", "/state", "-receipts", "-codex-home", "/account", "-activity", "/usage"}
 	if !validArgs(allowed) {
 		t.Fatal("documented options rejected")
 	}
 	for _, args := range [][]string{nil, {"-grant", "bad"}, {"-grant", grant, "-grant", grant}, {"-grant", grant, "-revoke-on-hup"}, {"-grant", grant, "-receipts"},
+		{"-grant", grant, "-activity", "/usage"}, append(allowed, "-activity", "/again"), {"-grant", grant, "-activity", "relative", "-runtime", "/runtime", "-python", "/python", "-checkpoints", "/state"},
 		{"-grant", grant, "-runtime", "relative"}, {"-grant", grant + "\nnew"}} {
 		if validArgs(args) {
 			t.Fatal("accepted invalid opt-in")

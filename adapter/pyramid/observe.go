@@ -49,6 +49,29 @@ type Activity struct {
 	Attempts          *uint64
 	Results, Unlinked uint64
 	Truncated         bool
+	Worker            *WorkerUsage
+}
+
+// WorkerUsage is a subtotal for one plan, never a list of identifiable requests.
+// Pointers distinguish a measured zero from an omitted counter.
+type WorkerUsage struct {
+	Source    string  `json:"source"`
+	Turns     uint64  `json:"turns"`
+	Input     *uint64 `json:"input_tokens"`
+	Cached    *uint64 `json:"cached_input_tokens"`
+	Output    *uint64 `json:"output_tokens"`
+	Reasoning *uint64 `json:"reasoning_output_tokens"`
+	Total     *uint64 `json:"total_tokens"`
+}
+
+func (w *WorkerUsage) valid(attempts *uint64) bool {
+	if w == nil {
+		return true
+	}
+	return attempts != nil && w.Source == "codex_app_server" && w.Turns > 0 && w.Turns <= min(*attempts, 4096) &&
+		w.Input != nil && w.Cached != nil && w.Output != nil && w.Reasoning != nil && w.Total != nil &&
+		*w.Total <= 1<<53-1 && *w.Input <= *w.Total && *w.Output == *w.Total-*w.Input &&
+		*w.Cached <= *w.Input && *w.Reasoning <= *w.Output
 }
 
 type observation struct {
@@ -94,6 +117,7 @@ type observation struct {
 		Results   *uint64 `json:"result_count"`
 		Unlinked  *uint64 `json:"unlinked_count"`
 		Truncated *bool
+		Worker    *WorkerUsage `json:"worker_usage"`
 	}
 	Omitted map[string]*uint64
 }
@@ -183,11 +207,12 @@ func (d observation) view(c Context, activity bool) (Snapshot, error) {
 	}
 	if a := d.Activity; activity {
 		if view.Activity = (&Activity{Status: "unsupported"}); d.Offers.Activity {
-			if a == nil || a.Results == nil || a.Unlinked == nil || *a.Unlinked > *a.Results || a.Truncated == nil ||
+			if a == nil || a.Results == nil || a.Unlinked == nil || *a.Unlinked > *a.Results || a.Truncated == nil || !a.Worker.valid(a.Attempts) ||
+				a.Worker != nil && a.Status == "empty" ||
 				!slices.Contains([]string{"available", "empty", "partial", "unavailable"}, a.Status) || (a.Attempts == nil) != (a.Status == "unavailable") {
 				return Snapshot{}, ErrInvalid
 			}
-			view.Activity = &Activity{a.Status, a.Attempts, *a.Results, *a.Unlinked, *a.Truncated}
+			view.Activity = &Activity{a.Status, a.Attempts, *a.Results, *a.Unlinked, *a.Truncated, a.Worker}
 		}
 	}
 	rows, frontier := d.Continuation.Nodes, d.Frontier

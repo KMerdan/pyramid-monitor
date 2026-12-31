@@ -284,6 +284,23 @@ class Contracts(unittest.TestCase):
                 seen.add((event["worktree_id"], event["source"], event["id"]))
         self.assertEqual(len(seen), 4)  # two CI attempts, another project, one Pyramid event
 
+    def test_dated_test_summaries(self):
+        data = dict(run="a" * 64, attempt=1, passed=14, failed=0, skipped=0)
+        measured = dict(adapter="junit", basis="measured")
+        published = dict(adapter="pyramid", basis="published")
+        report = dict(schema="monitor-observation-v1", worktree_id="scope", source="pyramid.tests",
+                      id=data["run"] + ".1", type="pyramid.test.summary", freshness="current",
+                      time="2026-01-02T00:00:00Z", observed_at="2026-01-03T00:00:00Z",
+                      provenance=measured, data=data)
+        for provenance in (published, measured, dict(measured, adapter="vitest")):
+            OBSERVATION.validate(dict(report, provenance=provenance))
+        for change in (dict(provenance=dict(measured, basis="published")), dict(source="pyramid.core"),
+                       dict(data=dict(data, passed=0)), dict(data=dict(data, attempt=0)),
+                       dict(data=dict(data, missing="secret")), dict(data=dict(data, run="task")),
+                       dict(data=dict(data, failed=None)), dict(data=dict(data, skipped=1_000_000_001))):
+            with self.subTest(change=change), self.assertRaises(ValidationError):
+                OBSERVATION.validate(dict(report, **change))
+
     def test_rejections(self):
         for name, validator in (("invalid-rpc", RPC), ("invalid-observation", OBSERVATION)):
             for line in rows(name):

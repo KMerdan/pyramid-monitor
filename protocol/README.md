@@ -33,6 +33,25 @@ A sender must use opaque, non-sensitive identifiers. Keep absolute paths, raw se
 IDs, transcripts, executable arguments, authentication material and mutation guards
 out of keys as well as values and diagnostics. Only emit recognized fields.
 
+### Dated test summaries
+
+The private observation source `pyramid.tests` uses type
+`pyramid.test.summary`. Its data contains a scoped SHA-256 run digest, a
+positive attempt number and all three counts (`passed`, `failed`, `skipped`).
+The occurrence ID is the digest, a period and the decimal attempt. The
+adapter retains neither the original run ID nor a report path in this
+record. A timestamp after the observation clock is invalid.
+
+- `pyramid` with basis `published` supplies a verified supplement linked to a
+  committed coverage event by digest and occurrence time. Each event
+  represents one attempt.
+- `junit` or `vitest` with basis `measured` supplies an independently
+  imported test attempt with its own completion time.
+
+[Weekly reports](../engine/weekly/) publish numeric groups `core_qa.*` and
+`measured_qa.*` only for sources with observations in the interval.
+`qa.*` retains the published JUnit CI counts. No group changes the gate.
+
 ## Wire format
 
 The client opens a per-user local stream. Frame each message as a 4-byte unsigned
@@ -109,6 +128,7 @@ also valid under the schema of the first v1 release.
 | `coverage_audit` | 1 if the recorded coverage audit passed, 0 if it failed | The last audit recorded no coverage (`no_evidence`), unknown writer or no such report (`unsupported`) |
 | `proofs_current`, `proofs_stale`, `proofs_missing`, `evidence_bp` | Nodes that need evidence by freshness of their proof, and the share of current ones | The list was cut (`incomplete`), or the plan or runtime binds no evidence to its sources (`unsupported`) |
 | `model_attempts`, `model_results`, `model_unlinked` | Recorded model requests of this plan, accepted results, and accepted results without a recorded request | Source not selected (`not_collected`), nothing recorded (`no_evidence`), unreadable (`incomplete`), no such counts (`unsupported`) |
+| `worker.turns`, `worker.total_tokens`, `worker.input_tokens`, `worker.cached_input_tokens`, `worker.output_tokens`, `worker.reasoning_output_tokens` | Optional plan subtotal from completed single-turn Codex workers in the private activity store. Cached and reasoning counts are subsets of input and output. A client can show this subtotal when request counters are absent. Never add it to `measured_tokens` or use it for a weekly window. | Absent without a complete measurement. Partial for truncated or incomplete attempts, including measured zeros. |
 | `holds`, `conflicts` | Tasks explicitly put on hold, and pairs that must not run together | The reply has no such list (`unsupported`) |
 | `read.snapshot` | 1 if a single reply described the state, 0 if several queries on one publication did | |
 
@@ -209,8 +229,9 @@ to the same scope and cursor as the metrics.
   Ratios use basis points. `scope` and `proof` belong to the present line
   coverage, see [measurements](#measurements-and-missing-values). `proof` is
   the start of the runtime's own evidence reference and only set together with
-  a completed measurement. `tracing_bp`, `qa_passed`, `qa_failed` and
-  `qa_skipped` are reserved. No current source supplies them.
+  a completed measurement. `qa_passed`, `qa_failed` and `qa_skipped` require
+  a current, matching Core coverage report. Independent imports cannot
+  supply them. `tracing_bp` remains reserved.
 
 ### Local plan navigation
 

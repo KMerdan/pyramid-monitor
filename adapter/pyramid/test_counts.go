@@ -7,7 +7,12 @@ import (
 	"fmt"
 )
 
-type TestCounts struct{ Passed, Failed, Skipped uint64 }
+type TestCounts struct {
+	Passed  uint64 `json:"passed"`
+	Failed  uint64 `json:"failed"`
+	Skipped uint64 `json:"skipped"`
+}
+
 type testEvidence struct {
 	ref, reason string
 	counts      TestCounts
@@ -58,6 +63,13 @@ func coverageTests(event []byte) *testEvidence {
 }
 
 func (v Snapshot) currentTests() *TestCounts {
+	if e := v.testEvent(); e != nil {
+		return &e.tests.counts
+	}
+	return nil
+}
+
+func (v Snapshot) testEvent() *Observation {
 	if v.testRef == "" || v.Coverage == nil || v.Coverage.Required != "required" {
 		return nil
 	}
@@ -67,12 +79,12 @@ func (v Snapshot) currentTests() *TestCounts {
 		return nil
 	}
 	for i := len(v.Observations) - 1; i >= 0; i-- {
-		e := v.Observations[i]
+		e := &v.Observations[i]
 		if e.Type != "pyramid.coverage.collected" {
 			continue
 		}
 		if e.tests != nil && e.tests.ref == v.testRef && e.tests.reason == v.Coverage.Reason {
-			return &e.tests.counts
+			return e
 		}
 		return nil
 	}

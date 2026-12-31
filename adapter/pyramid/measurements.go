@@ -19,6 +19,7 @@ import (
 // Measurement is an independently imported run. These observations are
 // informational only. They never supply a coverage gate or change readiness.
 type Measurement struct {
+	runDigest   string               // Full scoped identity before the display projection.
 	RunID       string               `json:"run_id"`
 	Attempt     uint64               `json:"attempt"`
 	CompletedAt string               `json:"completed_at"`
@@ -141,6 +142,7 @@ func (r *Reader) measurements(v *Snapshot, observed time.Time) ([]Measurement, s
 			}
 			x.Task = task
 		}
+		x.runDigest = measurementRun(v.WorktreeID, v.Context, m.Commit, x.RunID)
 		x.RunID = plan.Reference(v.WorktreeID, "run:"+x.RunID)
 		if seen[x.RunID] {
 			return nil, "invalid"

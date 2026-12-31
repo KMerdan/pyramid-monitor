@@ -72,6 +72,21 @@ func (p Publication) metrics(a weekly.Activity, u ledger.Report, gaps int) (map[
 	for name, value := range map[string]uint64{"qa.attempts": a.TestAttempts, "qa.passed": a.TestsPassed, "qa.failed": a.TestsFailed, "qa.skipped": a.TestsSkipped} {
 		m[name] = subtotal(value, a.HasTests, p.Rejected != 0 || a.UnlinkedTests > 0 && name == "qa.attempts")
 	}
+	// Optional groups are absent on older peers and when no dated
+	// attempt from that source is in this interval. Zero is a test result.
+	for prefix, totals := range map[string]weekly.TestTotals{"core_qa.": a.CoreQA, "measured_qa.": a.MeasuredQA} {
+		if totals.Attempts == 0 {
+			continue
+		}
+		for name, n := range map[string]uint64{
+			"attempts": totals.Attempts, "passed": totals.Passed, "failed": totals.Failed, "skipped": totals.Skipped,
+		} {
+			m[prefix+name] = subtotal(n, true, p.Rejected != 0)
+		}
+		if prefix == "measured_qa." {
+			m[prefix+"runs"] = subtotal(totals.Runs, true, p.Rejected != 0)
+		}
+	}
 	for _, key := range statusKeys {
 		m["current."+key] = unknown("not_collected")
 	}

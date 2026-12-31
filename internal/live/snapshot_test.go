@@ -553,6 +553,7 @@ func TestFullestReadingFitsTheProtocol(t *testing.T) {
 		Proofs:   &pyramid.Proofs{Current: 1, Stale: 1, Missing: 1}, Activity: &pyramid.Activity{Status: "available", Attempts: n(1)},
 		Omitted: map[string]*uint64{"holds": nil, "conflicts": nil},
 	}
+	p.Activity.Worker = &pyramid.WorkerUsage{Source: "codex_app_server", Turns: 1, Input: n(10), Cached: n(5), Output: n(2), Reasoning: n(1), Total: n(12)}
 	context := c
 	context.GraphVersion = 1
 	p.Observations = []pyramid.Observation{{Source: "pyramid.core", Schema: "monitor-observation-v1", WorktreeID: "w", Provenance: pyramid.Provenance{Basis: "published", Adapter: "pyramid"},
@@ -569,12 +570,35 @@ func TestFullestReadingFitsTheProtocol(t *testing.T) {
 		}
 	}
 	// Added by the collector and by claims that another plan disputes.
-	for _, name := range []string{"history.codex", "history.claude", "history.opencode", "meter.codex", "meter.receipts", "meter.incomplete", "unassigned_tokens.shared_turn", "unassigned_tokens.foreign_plan"} {
+	for _, name := range []string{"history.codex", "history.claude", "history.opencode", "meter.codex", "meter.receipts", "meter.worker", "meter.incomplete", "unassigned_tokens.shared_turn", "unassigned_tokens.foreign_plan"} {
 		v.metrics[name] = known(1)
+	}
+	if show(v.metrics["worker.total_tokens"]) != "12" || show(v.metrics["measured_tokens"]) != "22" {
+		t.Fatal("worker and request counters must be disjoint views")
 	}
 	t.Logf("%d of 128 metrics", len(v.metrics))
 	snap := service.Snapshot{Cursor: "c", AsOf: at, Freshness: "current", Metrics: v.metrics, Insights: v.insights}
 	if len(v.metrics) < 90 || !snap.Valid() {
 		t.Fatalf("%d metrics", len(v.metrics))
+	}
+}
+
+func TestWorkerSubtotalOnly(t *testing.T) {
+	n := func(v uint64) *uint64 { return &v }
+	a := &pyramid.Activity{Status: "available", Attempts: n(2), Worker: &pyramid.WorkerUsage{
+		Source: "codex_app_server", Turns: 1, Input: n(16), Cached: n(0), Output: n(5), Reasoning: n(1), Total: n(21),
+	}}
+	m := map[string]service.Metric{}
+	requests(m, a)
+	for k, want := range map[string]string{
+		"turns": "1+", "input_tokens": "16+", "cached_input_tokens": "0+", "output_tokens": "5+",
+		"reasoning_output_tokens": "1+", "total_tokens": "21+",
+	} {
+		if got := show(m["worker."+k]); got != want {
+			t.Errorf("%s: got %s, want %s", k, got, want)
+		}
+	}
+	if len(m) != 9 {
+		t.Fatal("unexpected worker metrics", m)
 	}
 }

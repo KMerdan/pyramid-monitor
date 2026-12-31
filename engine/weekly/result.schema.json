@@ -38,9 +38,19 @@
         "usage.estimated_tokens.advise", "usage.estimated_tokens.role.plan", "usage.estimated_tokens.role.execute",
         "usage.estimated_tokens.role.check", "usage.estimated_tokens.role.advise"
       ],
-      "maxProperties": 64,
+      "maxProperties": 73,
+      "oneOf": [
+        {"maxProperties": 64},
+        {"maxProperties": 68, "$ref": "#/$defs/core"},
+        {"maxProperties": 69, "$ref": "#/$defs/measured"},
+        {"allOf": [{"$ref": "#/$defs/core"}, {"$ref": "#/$defs/measured"}]}
+      ],
       "additionalProperties": {"$ref": "urn:pyramid-monitor:local-rpc:1#/$defs/metric"}
     },
     "markdown": {"type": "string"}
+  },
+  "$defs": {
+    "core": {"required": ["core_qa.attempts", "core_qa.passed", "core_qa.failed", "core_qa.skipped"]},
+    "measured": {"required": ["measured_qa.runs", "measured_qa.attempts", "measured_qa.passed", "measured_qa.failed", "measured_qa.skipped"]}
   }
 }

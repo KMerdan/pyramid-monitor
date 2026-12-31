@@ -382,3 +382,9 @@ digest-verified logs explicitly referenced by the current tasks. It reads
 at most 128 files, 2 MiB each and 8 MiB overall. It never searches for
 reports or sends log text to clients. Repeated runs are distinct rounds,
 not additional tests in a single suite.
+
+For [weekly reports](../../engine/weekly/), the collector retains numeric
+test counts with the verified coverage event time or an independent run's
+completion time. A scoped digest and the attempt number distinguish retries.
+The collector reads no additional files. Undated log rounds stay in the
+task view, and coverage samples and paths stay out of test history.

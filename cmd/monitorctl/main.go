@@ -20,7 +20,7 @@ import (
 )
 
 const usage = `usage: monitorctl install|configure -grant ID=ABSOLUTE_ROOT [-grant ...]
-           [-runtime DIR -python FILE -checkpoints DIR [-receipts]] [-codex-home DIR]
+           [-runtime DIR -python FILE -checkpoints DIR [-receipts] [-activity DIR]] [-codex-home DIR]
            [-codex-sessions DIR] [-claude-projects DIR] [-opencode-db FILE]
        monitorctl status|diagnose|stop|start|restart|update|rollback|recover|uninstall
        monitorctl --version`
@@ -65,7 +65,7 @@ func validArgs(args []string) bool {
 				return false
 			}
 			histories[value] = true
-		case "-runtime", "-python", "-checkpoints", "-codex-home":
+		case "-runtime", "-python", "-checkpoints", "-codex-home", "-activity":
 		default:
 			return false
 		}
@@ -73,7 +73,7 @@ func validArgs(args []string) bool {
 			return false
 		}
 	}
-	return len(ids) > 0 && seen["-runtime"] == seen["-python"] && seen["-runtime"] == seen["-checkpoints"] && (!seen["-receipts"] || seen["-runtime"])
+	return len(ids) > 0 && seen["-runtime"] == seen["-python"] && seen["-runtime"] == seen["-checkpoints"] && (seen["-runtime"] || !seen["-receipts"] && !seen["-activity"])
 }
 
 func (m *manager) save(s settings) error {

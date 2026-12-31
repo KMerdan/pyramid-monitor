@@ -17,9 +17,34 @@ type Event struct {
 	Plan, Subject, Outcome, Attempt string
 	Version                         uint64
 	Workflow, Test, OutsideCurrent  bool
+	Summary                         TestSummary
+}
+
+// TestSummary describes one dated attempt. The workflow adapter links a
+// Core summary to its coverage event. Independent reports remain separate.
+type TestSummary struct {
+	Run                              string
+	Attempt, Passed, Failed, Skipped uint64
+}
+
+type TestTotals struct {
+	Runs, Attempts, Passed, Failed, Skipped uint64
+}
+
+func (t *TestTotals) add(s TestSummary) bool {
+	const limit = 1<<53 - 1
+	if s.Passed > limit-t.Passed || s.Failed > limit-t.Failed || s.Skipped > limit-t.Skipped {
+		return false
+	}
+	t.Runs++
+	t.Passed += s.Passed
+	t.Failed += s.Failed
+	t.Skipped += s.Skipped
+	return true
 }
 
 type Activity struct {
+	CoreQA, MeasuredQA                                         TestTotals
 	Start, End                                                 time.Time
 	Events, BeforeStart, OutsideCurrent                        uint64
 	Tasks, Delivered, Submissions, Blocked, Reopened, Reworked uint64
@@ -80,6 +105,7 @@ func Analyze(worktree string, events []Event, window engine.Window) (Activity, e
 		BeforeHistory: earliest.IsZero() || earliest.After(bounds.Start), CutShort: window.AsOf.Before(bounds.End.Add(-time.Nanosecond))}
 	tasks, delivered, reworked := map[task]bool{}, map[task]bool{}, map[task]bool{}
 	attempts := map[occurrence]bool{}
+	latest := map[string]TestSummary{}
 	for _, e := range seen {
 		if e.Time.After(window.AsOf) || !e.Time.Before(a.End) {
 			continue
@@ -89,6 +115,21 @@ func Analyze(worktree string, events []Event, window engine.Window) (Activity, e
 		if e.Time.Before(a.Start) {
 			a.BeforeStart++
 			continue
+		}
+		if s := e.Summary; s.Run != "" {
+			if e.Workflow {
+				a.CoreQA.Attempts++
+				if !a.CoreQA.add(s) {
+					return Activity{}, errors.New("Core test totals exceed the report limit")
+				}
+			} else {
+				// Select retries only after applying both date bounds and
+				// the cutoff. A later attempt cannot rewrite an earlier week.
+				a.MeasuredQA.Attempts++
+				if s.Attempt > latest[s.Run].Attempt {
+					latest[s.Run] = s
+				}
+			}
 		}
 		if e.Test {
 			if e.Attempt != "" {
@@ -146,6 +187,11 @@ func Analyze(worktree string, events []Event, window engine.Window) (Activity, e
 			a.Replans++
 		case "pyramid.plan.restored":
 			a.Restores++
+		}
+	}
+	for _, s := range latest {
+		if !a.MeasuredQA.add(s) {
+			return Activity{}, errors.New("independent test totals exceed the report limit")
 		}
 	}
 	a.Tasks = uint64(len(tasks))

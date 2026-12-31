@@ -246,6 +246,22 @@ func requests(m map[string]service.Metric, a *pyramid.Activity) {
 	if a.Truncated || a.Status != "available" && a.Status != "empty" {
 		count = atLeast
 	}
+	// This is a separate view of the same workers that a host hook may
+	// already have observed. No per-turn identity leaves the activity store,
+	// so never add it to the request ledger or attribute it to a week.
+	if w := a.Worker; w != nil {
+		partial := a.Truncated || a.Status != "available" || w.Turns < *a.Attempts
+		for k, n := range map[string]uint64{
+			"turns": w.Turns, "total_tokens": *w.Total, "input_tokens": *w.Input,
+			"cached_input_tokens": *w.Cached, "output_tokens": *w.Output, "reasoning_output_tokens": *w.Reasoning,
+		} {
+			v := known(n)
+			if partial {
+				v.State, v.Reason = "partial", "incomplete"
+			}
+			m["worker."+k] = v
+		}
+	}
 	m["model_results"], m["model_unlinked"] = count(a.Results), count(a.Unlinked)
 	switch {
 	case a.Attempts == nil:

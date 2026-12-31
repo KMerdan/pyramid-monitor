@@ -60,7 +60,11 @@ source options. Every listed grant must support the selected sources.
 
 Choose an installed, trusted Pyramid Task 5.3.0 or 5.4.0 runtime, an absolute Python
 executable and its private checkpoint base outside the worktrees. Add
-`-receipts` only to authorize usage evidence. To read counters for an
+`-receipts` only to authorize usage evidence. To include the current plan's
+private model counts and measured Codex worker turns, also pass
+`-activity "$PYRAMID_USAGE_DIR"` with an absolute directory outside the
+worktrees. By default, Pyramid Task uses `$HOME/.local/state/pyramid-task`
+unless `XDG_STATE_HOME` or `PYRAMID_USAGE_DIR` is set. To read counters for an
 explicitly approved account, add `-codex-home "$APPROVED_ACCOUNT_HOME"`.
 The latter works on its own. Installation and removal never change user
 hooks, other jobs, applications or a repository. A missing collector can

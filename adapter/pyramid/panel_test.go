@@ -90,8 +90,16 @@ func TestOnlyCurrentCoverageReportSuppliesTestCounts(t *testing.T) {
 	if got := v.currentTests(); got == nil || *got != (TestCounts{17, 2, 1}) {
 		t.Fatal(got)
 	}
+	v.WorktreeID = "scope"
+	v.Observations[0].ID = "event"
+	v.Observations[0].Time = fixedClock.Add(-time.Hour)
+	reports := v.TestReports(fixedClock)
+	if len(reports) != 1 || reports[0].Time != v.Observations[0].Time || reports[0].Provenance != (Provenance{"pyramid", "published"}) ||
+		reports[0].Data != (TestSummary{CoverageRun("scope", "event"), 1, TestCounts{17, 2, 1}}) {
+		t.Fatal("lost the source publication or its timestamp")
+	}
 	v.Coverage.Reason = "stale"
-	if v.currentTests() != nil {
+	if v.currentTests() != nil || len(v.TestReports(fixedClock)) != 0 {
 		t.Fatal("stale tests")
 	}
 	v.Coverage.Reason = e.reason

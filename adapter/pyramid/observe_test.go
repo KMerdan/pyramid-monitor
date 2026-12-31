@@ -602,3 +602,35 @@ func TestSnapshotNeverRepairs(t *testing.T) {
 		t.Fatal("queried without a lock", err, log.calls)
 	}
 }
+
+func TestWorkerUsageScopeAndBounds(t *testing.T) {
+	cfg := disposable(t)
+	log := synthetic53s(t, cfg)
+	reply := recordedReplies(t)["act-01-two-attempts-one-result"].Reply
+	publish(t, cfg, reply)
+	var doc map[string]any
+	must(t, json.Unmarshal(reply, &doc))
+	w := map[string]any{"source": "codex_app_server", "turns": 2, "input_tokens": 15, "output_tokens": 5,
+		"cached_input_tokens": 0, "reasoning_output_tokens": 4, "total_tokens": 20}
+	doc["activity"].(map[string]any)["worker_usage"] = w
+	log.respond = func(string) string { b, e := json.Marshal(doc); must(t, e); return string(b) }
+	view, err := log.reader().Read(t.Context(), fixedClock)
+	must(t, err)
+	if view.Activity != nil {
+		t.Fatal("exposed worker usage without activity opt-in")
+	}
+	log.cfg.ActivityDir = filepath.Join(filepath.Dir(cfg.Root), "usage")
+	view, err = log.reader().Read(t.Context(), fixedClock)
+	must(t, err)
+	if u := view.Activity.Worker; u == nil || *u.Total != 20 || *u.Cached != 0 || u.Turns != 2 {
+		t.Fatal(u)
+	}
+	for field, bad := range map[string]any{"source": "unknown", "turns": 3, "total_tokens": 21, "input_tokens": nil, "cached_input_tokens": 16, "reasoning_output_tokens": 6, "output_tokens": 0} {
+		old := w[field]
+		w[field] = bad
+		if _, err := log.reader().Read(t.Context(), fixedClock); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: %v", field, err)
+		}
+		w[field] = old
+	}
+}
