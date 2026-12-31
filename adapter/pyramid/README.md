@@ -293,8 +293,15 @@ They cannot make several independent CLI calls an atomic filesystem transaction.
 | Git reads | 1 at binding, then one per query plus two per poll |
 | Deadline | 20 seconds per bind or poll, 12 seconds for a snapshot, 6 seconds for any other process, subject to a shorter caller deadline. Up to 2 seconds more for the last output of a process that has ended |
 | Process output | 1 MiB each for stdout and stderr |
-| Inventory | 20,000 entries, 32 levels, 64 MiB per tree and 8 MiB per file |
+| Inventory | 20,000 entries, 32 levels and 8 MiB per file. The 64 MiB total applies separately to current project metadata, runtime scripts and this plan’s checkpoints. |
 | Headers and Git pointers | 64 KiB each |
+
+Only files below the direct `.pyramid/archives/` directory are excluded
+from the project byte total. Monitor still checks their file types, sizes,
+permissions on directories and changes during a read. They still count
+toward the entry and depth limits. Neither Core nor the adapter opens
+archived payloads for a live reading. A directory named `archives` under
+`reports`, the runtime or a checkpoint directory gets no exemption.
 
 ## Reproduce
 

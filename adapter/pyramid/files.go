@@ -272,10 +272,17 @@ func uniqueFields(d *json.Decoder, open json.Delim, depth int) bool {
 // checkpoint object or generated projection in this traversal. Account for
 // directory entries before descending to bound allocation as well as I/O.
 func inventory(ctx context.Context, root string) ([32]byte, error) {
+	return inventoryTree(ctx, root, "")
+}
+
+// Only the project inventory names an archive directory. Neither Core nor
+// Monitor reads its payloads. Keep their stamps and every structural limit,
+// but reserve the aggregate byte budget for the current publication.
+func inventoryTree(ctx context.Context, root, archiveDir string) ([32]byte, error) {
 	h := sha256.New()
 	entries, remaining := maxEntries, int64(maxBytes)
-	var visit func(string, int) error
-	visit = func(path string, depth int) error {
+	var visit func(string, int, bool) error
+	visit = func(path string, depth int, archived bool) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -291,7 +298,9 @@ func inventory(ctx context.Context, root string) ([32]byte, error) {
 			if depth == 0 || !regular(info) {
 				return ErrScope
 			}
-			remaining -= info.Size()
+			if !archived {
+				remaining -= info.Size()
+			}
 			if info.Size() > maxFile || remaining < 0 {
 				return ErrLimit
 			}
@@ -311,14 +320,15 @@ func inventory(ctx context.Context, root string) ([32]byte, error) {
 			return ErrLimit
 		}
 		slices.Sort(names)
+		archived = archived || path == archiveDir
 		for _, name := range names {
-			if err := visit(filepath.Join(path, name), depth+1); err != nil {
+			if err := visit(filepath.Join(path, name), depth+1, archived); err != nil {
 				return err
 			}
 		}
 		return nil
 	}
-	if err := visit(root, 0); err != nil {
+	if err := visit(root, 0, false); err != nil {
 		return [32]byte{}, err
 	}
 	var result [32]byte
