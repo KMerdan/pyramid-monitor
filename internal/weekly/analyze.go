@@ -47,8 +47,11 @@ type observation struct {
 	Source, ID, Type string
 	Time             time.Time
 	Pyramid          *pyramid.Context
-	Data             struct{ Subject, Outcome string }
-	Provenance       struct {
+	Data             struct {
+		Subject, Outcome string
+		pyramid.TestSummary
+	}
+	Provenance struct {
 		Adapter, Basis string
 		Attempt        string `json:"attempt_id"`
 	}
@@ -72,6 +75,8 @@ func (p Publication) project(ctx context.Context) (projection, error) {
 		}
 		active[id] = true
 	}
+	coverage := map[string]int{}
+	var supplements []weekly.Event
 	versions := map[int]bool{}
 	roles := 0
 	for _, r := range p.Rows {
@@ -92,10 +97,21 @@ func (p Publication) project(ctx context.Context) (projection, error) {
 		e := weekly.Event{Observation: engine.Observation{Source: o.Source, ID: o.ID, Type: o.Type, Time: o.Time},
 			Subject: o.Data.Subject, Outcome: o.Data.Outcome, Attempt: o.Provenance.Attempt}
 		e.Test = o.Type == "ci.test.finished" && o.Provenance.Adapter == "junit" && o.Provenance.Basis == "published"
+		if o.Source == "pyramid.tests" {
+			s := o.Data.TestSummary
+			e.Summary = weekly.TestSummary{Run: s.Run, Attempt: s.Attempt, Passed: s.Passed, Failed: s.Failed, Skipped: s.Skipped}
+			if o.Provenance.Basis == "published" {
+				supplements = append(supplements, e)
+				continue
+			}
+		}
 		if x := o.Pyramid; x != nil && o.Provenance.Adapter == "pyramid" {
 			e.Plan = x.PlanID
 			if !ok && o.Source == "pyramid.core" && o.Provenance.Basis == "published" {
 				e.Workflow = true
+				if o.Type == "pyramid.coverage.collected" {
+					coverage[pyramid.CoverageRun(p.Worktree, o.ID)] = len(out.events)
+				}
 				e.Version = uint64(x.GraphVersion)
 				if c := p.Current; c != nil {
 					e.OutsideCurrent = !active[o.ID]
@@ -117,6 +133,15 @@ func (p Publication) project(ctx context.Context) (projection, error) {
 			}
 			out.usage = append(out.usage, m)
 		}
+	}
+	// A report linked to a native publication supplies counts for that
+	// occurrence. Never invent an extra event or an unlinked approval.
+	for _, e := range supplements {
+		i, ok := coverage[e.Summary.Run]
+		if !ok || !out.events[i].Time.Equal(e.Time) {
+			return out, ErrInput
+		}
+		out.events[i].Summary = e.Summary
 	}
 	if roles != len(p.Roles) || len(versions) != len(active) {
 		return out, ErrInput

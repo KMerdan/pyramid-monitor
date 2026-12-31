@@ -103,3 +103,33 @@ func TestQuietAndMissingLinks(t *testing.T) {
 		t.Fatalf("links got %+v, %v", r, err)
 	}
 }
+
+func TestThreeTestSourcesStayIndependent(t *testing.T) {
+	at := instant("2026-01-06T00:00:00Z")
+	w := engine.Window{Start: "2026-01-05", End: "2026-01-12", Zone: time.UTC, AsOf: at}
+	core := workflow("event", "coverage.collected", "task", at)
+	core.Summary = TestSummary{Run: "core", Attempt: 1, Passed: 5, Skipped: 1}
+	ci := Event{Observation: engine.Observation{Source: "ci", ID: "case", Type: "ci.test.finished", Time: at}, Test: true, Outcome: "failed", Attempt: "test"}
+	first := Event{Observation: engine.Observation{Source: "pyramid.tests", ID: "build.1", Type: "pyramid.test.summary", Time: at},
+		Summary: TestSummary{Run: "build", Attempt: 1, Failed: 14}}
+	retry := first
+	retry.ID = "build.2"
+	retry.Summary = TestSummary{Run: "build", Attempt: 2, Passed: 14}
+	events := []Event{ci, retry, core, first, retry, core}
+	r, err := Analyze("one", events, w)
+	if err != nil || r.Events != 4 || r.TestsFailed != 1 || r.TestAttempts != 1 || r.TestsPassed+r.TestsSkipped != 0 ||
+		r.CoreQA != (TestTotals{Attempts: 1, Runs: 1, Passed: 5, Skipped: 1}) ||
+		r.MeasuredQA != (TestTotals{Attempts: 2, Runs: 1, Passed: 14}) || r.Passed+r.Failed+r.Pending != 0 {
+		t.Fatalf("mixed CI, Core, independent tests or audits: %+v, %v", r, err)
+	}
+	slices.Reverse(events)
+	if again, err := Analyze("one", events, w); err != nil || again != r {
+		t.Fatal("order of reports with identical completion times changed the result")
+	}
+	tooLarge := core
+	tooLarge.ID = "overflow"
+	tooLarge.Summary = TestSummary{Run: "large", Attempt: 1, Passed: 1<<53 - 1}
+	if _, err := Analyze("one", append(events, tooLarge), w); err == nil {
+		t.Fatal("allowed a test count outside the v1 integer range")
+	}
+}

@@ -194,6 +194,46 @@ class Contracts(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValidationError):
                 RPC.validate(snapshot)
 
+    def test_private_plan_is_explicit_and_current_only(self):
+        scope = {"worktree_id": "scope", "details": True}
+        request = dict(jsonrpc="2.0", id="s", method="monitor.snapshot", params=scope)
+        RPC.validate(request)
+        RPC.validate(dict(request, params=dict(scope, measurements=True)))
+        for bad in (dict(worktree_id="scope", measurements=True), dict(scope, measurements=False), dict(scope, details=False), dict(scope, path="x"), dict(scope, after="old")):
+            self.assertFalse(RPC.is_valid(dict(request, params=bad)))
+        RPC.validate(dict(request, method="monitor.inspect",
+                          params=dict(worktree_id="scope", after="c", selection="node:TASK-1")))
+        node = dict(id="TASK-1", kind="implementation", title="Review <label>",
+                    execution="planned", verification="unverified")
+        plan = dict(title="Local display", nodes=[node])
+        result = dict(kind="snapshot", worktree_id="scope", cursor="c", freshness="current",
+                      as_of="2026-01-01T00:00:00Z", insights={"plan": "PLAN-1"}, plan=plan,
+                      metrics={"implemented": {"state": "known", "value": 0}})
+        def validate(body):
+            return RPC.is_valid(dict(jsonrpc="2.0", id="s", result=body))
+        self.assertTrue(validate(result))
+        run = dict(id="REF-AB123", at=result["as_of"], attempt=1)
+        def show(**measurements):
+            return validate(dict(result, plan=dict(plan, measurements=measurements)))
+        counts = dict(passed=4, failed=1, skipped=0)
+        row = dict(task="TASK-1", round=1, **counts)
+        cov = dict(scope="changed", files=1, covered=0, total=1, uncovered=["src/a.ts:23"])
+        self.assertTrue(show(history=[row], runs=[dict(run, tests=dict(format="junit", **counts)),
+                                                  dict(run, id="REF-B", coverage=dict(cov, base="a"*12))]))
+        self.assertTrue(show(issue="stale", partial=True))
+        self.assertFalse(show(runs=[run]))
+        self.assertFalse(show(runs=[dict(run, coverage=cov)]))
+        self.assertFalse(show(history=[dict(row, raw="text")]))
+        self.assertFalse(show(history=[dict(row, passed=-1)]))
+        for bad in (dict(result, freshness="stale"), dict(result, plan_omitted="size"),
+                    dict(result, plan=dict(plan, nodes=[dict(node, owner="redacted")])),
+                    dict(result, kind="report", window=dict(start="2026-01-01", end="2026-01-08", time_zone="UTC"))):
+            self.assertFalse(validate(bad))
+        row = dict(kind="inspection", worktree_id="scope", cursor="c", selection="node:TASK-1",
+                   view=dict(definition=node, proofs=[dict(index=0, action="reuse", audited=1)]))
+        self.assertTrue(validate(row))
+        self.assertFalse(validate(dict(row, view=dict(row["view"], audit_guard="private"))))
+
     def test_unfinished_change(self):
         frames = list(map(decode, rows("interrupted")))
         before, kept, after = (frames[i]["result"] for i in (3, 8, 11))
@@ -243,6 +283,23 @@ class Contracts(unittest.TestCase):
                 self.assertEqual("pyramid" in event, fixture == "pyramid")
                 seen.add((event["worktree_id"], event["source"], event["id"]))
         self.assertEqual(len(seen), 4)  # two CI attempts, another project, one Pyramid event
+
+    def test_dated_test_summaries(self):
+        data = dict(run="a" * 64, attempt=1, passed=14, failed=0, skipped=0)
+        measured = dict(adapter="junit", basis="measured")
+        published = dict(adapter="pyramid", basis="published")
+        report = dict(schema="monitor-observation-v1", worktree_id="scope", source="pyramid.tests",
+                      id=data["run"] + ".1", type="pyramid.test.summary", freshness="current",
+                      time="2026-01-02T00:00:00Z", observed_at="2026-01-03T00:00:00Z",
+                      provenance=measured, data=data)
+        for provenance in (published, measured, dict(measured, adapter="vitest")):
+            OBSERVATION.validate(dict(report, provenance=provenance))
+        for change in (dict(provenance=dict(measured, basis="published")), dict(source="pyramid.core"),
+                       dict(data=dict(data, passed=0)), dict(data=dict(data, attempt=0)),
+                       dict(data=dict(data, missing="secret")), dict(data=dict(data, run="task")),
+                       dict(data=dict(data, failed=None)), dict(data=dict(data, skipped=1_000_000_001))):
+            with self.subTest(change=change), self.assertRaises(ValidationError):
+                OBSERVATION.validate(dict(report, **change))
 
     def test_rejections(self):
         for name, validator in (("invalid-rpc", RPC), ("invalid-observation", OBSERVATION)):

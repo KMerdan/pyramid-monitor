@@ -48,6 +48,21 @@ func Write(out io.Writer, format string, w service.Window, s service.Snapshot) e
 		}
 		keys[name] = q
 	}
+	for prefix, names := range map[string][]string{
+		"core_qa.":     {"attempts", "passed", "failed", "skipped"},
+		"measured_qa.": {"runs", "attempts", "passed", "failed", "skipped"},
+	} {
+		added := 0
+		for _, name := range names {
+			if q, present := s.Metrics[prefix+name]; present {
+				keys[prefix+name] = q
+				added++
+			}
+		}
+		if added != 0 && added != len(names) {
+			return ErrReport
+		}
+	}
 	r := report{Schema: ResultSchema, Window: w, Start: start.UTC(), End: end.UTC(), AsOf: s.AsOf.UTC(), Freshness: s.Freshness, Metrics: keys}
 	for name, flag := range map[string]*bool{"window.empty": &r.Empty, "window.incomplete": &r.Incomplete} {
 		v := keys[name]
@@ -124,6 +139,14 @@ func (r report) markdown() string {
 		write("| %s | %s |\n", row[0], v(row[1]))
 	}
 	write("\nDelivery counts distinct tasks submitted for implementation review. Each test attempt retains its own results.\n\n")
+	if _, found := r.Metrics["core_qa.attempts"]; found {
+		write("## Core test reports\n\nReports linked to the coverage gate at collection time. Each recorded attempt contributes its results.\n\n")
+		write("- Attempts %s, passed %s, failed %s, skipped %s\n\n", v("core_qa.attempts"), v("core_qa.passed"), v("core_qa.failed"), v("core_qa.skipped"))
+	}
+	if _, found := r.Metrics["measured_qa.attempts"]; found {
+		write("## Independent test reports\n\nOnly the highest observed test attempt per run in this interval contributes results. These reports cannot satisfy a gate.\n\n")
+		write("- Runs %s, observed attempts %s, passed %s, failed %s, skipped %s\n\n", v("measured_qa.runs"), v("measured_qa.attempts"), v("measured_qa.passed"), v("measured_qa.failed"), v("measured_qa.skipped"))
+	}
 	write("## Current status\n\n")
 	if r.Observed == nil {
 		write("No status was observed by the cutoff.\n\n")

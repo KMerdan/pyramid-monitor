@@ -36,6 +36,59 @@
         "context_id": {"type": "string", "pattern": "^CTX-[0-9A-F]{32}$"}
       }
     },
+    "data": {"type": "object"},
+    "extensions": {
+      "type": "object",
+      "maxProperties": 16,
+      "propertyNames": {"$ref": "#/$defs/key"},
+      "additionalProperties": {"type": "boolean"}
+    }
+  },
+  "if": {"properties": {"source": {"const": "pyramid.tests"}}},
+  "then": {
+    "not": {"required": ["pyramid"]},
+    "properties": {
+      "id": {"pattern": "^[a-f0-9]{64}\\.[1-9][0-9]{0,6}$"},
+      "type": {"const": "pyramid.test.summary"},
+      "provenance": {"maxProperties": 2},
+      "data": {
+        "additionalProperties": false,
+        "required": ["run", "attempt", "passed", "failed", "skipped"],
+        "properties": {
+          "run": {"type": "string", "pattern": "^[a-f0-9]{64}$", "maxLength": 64},
+          "attempt": {"type": "integer", "minimum": 1, "maximum": 1000000},
+          "passed": {"$ref": "#/$defs/testCount"},
+          "failed": {"$ref": "#/$defs/testCount"},
+          "skipped": {"$ref": "#/$defs/testCount"}
+        }
+      }
+    },
+    "oneOf": [
+      {"properties": {
+        "provenance": {"properties": {"adapter": {"const": "pyramid"}, "basis": {"const": "published"}}},
+        "data": {"properties": {"attempt": {"const": 1}}}
+      }},
+      {"properties": {
+        "provenance": {"properties": {"adapter": {"enum": ["junit", "vitest"]}, "basis": {"const": "measured"}}},
+        "data": {
+          "properties": {
+            "passed": {"maximum": 1000000000},
+            "failed": {"maximum": 1000000000},
+            "skipped": {"maximum": 1000000000}
+          },
+          "not": {"properties": {"passed": {"const": 0}, "failed": {"const": 0}, "skipped": {"const": 0}}}
+        }
+      }}
+    ]
+  },
+  "else": {
+    "properties": {
+      "type": {"not": {"const": "pyramid.test.summary"}},
+      "data": {"$ref": "#/$defs/data"}
+    }
+  },
+  "$defs": {
+    "testCount": {"type": "integer", "minimum": 0, "maximum": 1099511627776},
     "data": {
       "type": "object",
       "additionalProperties": false,
@@ -48,14 +101,6 @@
         "output_tokens": {"$ref": "#/$defs/count"}
       }
     },
-    "extensions": {
-      "type": "object",
-      "maxProperties": 16,
-      "propertyNames": {"$ref": "#/$defs/key"},
-      "additionalProperties": {"type": "boolean"}
-    }
-  },
-  "$defs": {
     "key": {"type": "string", "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$", "not": {"pattern": "[^A-Za-z0-9_.:-]"}},
     "instant": {"type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"},
     "count": {"type": "integer", "minimum": 0, "maximum": 9007199254740991}

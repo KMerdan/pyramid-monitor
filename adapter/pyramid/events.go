@@ -12,6 +12,7 @@ import (
 // Observation follows protocol/v1/observation.schema.json. Each event keeps
 // its own publication identity and source time across repeated polls.
 type Observation struct {
+	tests      *testEvidence
 	Schema     string     `json:"schema"`
 	WorktreeID string     `json:"worktree_id"`
 	Source     string     `json:"source"`
@@ -144,7 +145,12 @@ func (r *Reader) events(ctx context.Context, p publication, observed time.Time) 
 		if err != nil || !strings.HasSuffix(e.At, "Z") {
 			return nil, nil, ErrInvalid
 		}
+		var tests *testEvidence
+		if e.Type == "coverage.collected" && r.config.Panel {
+			tests = coverageTests(raw)
+		}
 		result = append(result, Observation{
+			tests:  tests,
 			Schema: "monitor-observation-v1", WorktreeID: r.config.WorktreeID, Source: "pyramid.core", ID: e.ID,
 			Type: "pyramid." + e.Type, Time: at.UTC(), ObservedAt: observed, Freshness: "current",
 			Provenance: Provenance{"pyramid", "published"}, Data: data, Pyramid: e.Context,

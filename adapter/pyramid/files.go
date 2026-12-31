@@ -268,30 +268,71 @@ func uniqueFields(d *json.Decoder, open json.Delim, depth int) bool {
 	return err == nil
 }
 
+// ResourceRecord identifies Core's advisory resource registry, its public
+// projection, and the temporary files used for their atomic replacement.
+// The monitor does not consume them. Never exempt the whole local directory:
+// it also holds the storage transaction marker.
+func ResourceRecord(meta, path string) bool {
+	rel, ok := strings.CutPrefix(path, meta+"/")
+	if !ok {
+		return false
+	}
+	switch rel {
+	case "resource-claims.json", "local-v1/resources.json", "local-v1/resources.commit.json":
+		return true
+	}
+	temp, ok := strings.CutPrefix(rel, "local-v1/.local-write-")
+	return ok && !strings.Contains(temp, "/")
+}
+
+// ResourceParent directories change timestamps on every registry replace.
+// Track their identities, permissions and individual non-registry children.
+func ResourceParent(meta, path string) bool {
+	return path == meta || path == meta+"/local-v1"
+}
+
 // Inventory only names and file metadata. Read no source, history payload,
 // checkpoint object or generated projection in this traversal. Account for
 // directory entries before descending to bound allocation as well as I/O.
 func inventory(ctx context.Context, root string) ([32]byte, error) {
+	return inventoryTree(ctx, root, "")
+}
+
+// Only the project inventory names an archive directory. Neither Core nor
+// Monitor reads its payloads. Keep their stamps and every structural limit,
+// but reserve the aggregate byte budget for the current publication.
+func inventoryTree(ctx context.Context, root, archiveDir string) ([32]byte, error) {
 	h := sha256.New()
 	entries, remaining := maxEntries, int64(maxBytes)
-	var visit func(string, int) error
-	visit = func(path string, depth int) error {
+	var visit func(string, int, bool) error
+	visit = func(path string, depth int, archived bool) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if depth > maxDepth {
 			return ErrLimit
 		}
+		resource := archiveDir != "" && depth <= 2 && ResourceRecord(root, path)
 		info, err := os.Lstat(path)
+		if resource && os.IsNotExist(err) {
+			return nil
+		}
 		if err != nil {
 			return refusal(err)
 		}
-		fmt.Fprintf(h, "%q %v\n", path, version(info))
+		// Retain size, entry and file-type limits even for advisory records.
+		if archiveDir != "" && info.IsDir() && ResourceParent(root, path) {
+			fmt.Fprintf(h, "%q %v %v\n", path, identity(info), info.Mode())
+		} else if !resource || info.IsDir() {
+			fmt.Fprintf(h, "%q %v\n", path, version(info))
+		}
 		if !info.IsDir() {
 			if depth == 0 || !regular(info) {
 				return ErrScope
 			}
-			remaining -= info.Size()
+			if !archived {
+				remaining -= info.Size()
+			}
 			if info.Size() > maxFile || remaining < 0 {
 				return ErrLimit
 			}
@@ -311,14 +352,15 @@ func inventory(ctx context.Context, root string) ([32]byte, error) {
 			return ErrLimit
 		}
 		slices.Sort(names)
+		archived = archived || path == archiveDir
 		for _, name := range names {
-			if err := visit(filepath.Join(path, name), depth+1); err != nil {
+			if err := visit(filepath.Join(path, name), depth+1, archived); err != nil {
 				return err
 			}
 		}
 		return nil
 	}
-	if err := visit(root, 0); err != nil {
+	if err := visit(root, 0, false); err != nil {
 		return [32]byte{}, err
 	}
 	var result [32]byte

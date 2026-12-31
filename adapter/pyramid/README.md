@@ -199,8 +199,10 @@ in time, or if a branch has a file but nobody can tell its commit.
 - A denied installation is `ErrRuntime`.
 - A denied source file is no failure. Core answers that it cannot confirm the
   evidence bound to it, and that answer is current. A build with a snapshot
-  answers in the same way if it may not open a checkpoint record. It leaves
-  the continuation out, which then stays unknown.
+  answers in the same way if it may not open a checkpoint record. A public
+  handoff can still appear when private checkpoint details are unavailable.
+  The [refresh checks](../../internal/refresh/README.md#work-and-detection-bounds)
+  decide when to ask Core again. Only Core reports the evidence it can confirm.
 
 | In the Git repository | Counts | Does not count |
 | --- | --- | --- |
@@ -292,9 +294,16 @@ They cannot make several independent CLI calls an atomic filesystem transaction.
 | Native queries | 1 with a snapshot, 2 if it was unavailable. Otherwise 2 for a closed or archived plan, 4 for active, 5 if a continuation needs rechecking. A plan revision without a snapshot adds the refused one once. Two usage texts once per installation. |
 | Git reads | 1 at binding, then one per query plus two per poll |
 | Deadline | 20 seconds per bind or poll, 12 seconds for a snapshot, 6 seconds for any other process, subject to a shorter caller deadline. Up to 2 seconds more for the last output of a process that has ended |
-| Process output | 1 MiB each for stdout and stderr |
-| Inventory | 20,000 entries, 32 levels, 64 MiB per tree and 8 MiB per file |
+| Process output | 1 MiB each for stdout and stderr, with up to 8 MiB of stdout for each Git source query |
+| Inventory | 20,000 entries, 32 levels and 8 MiB per file. The 64 MiB total applies separately to current project metadata, runtime scripts and this plan’s checkpoints. |
 | Headers and Git pointers | 64 KiB each |
+
+Only files below the direct `.pyramid/archives/` directory are excluded
+from the project byte total. Monitor still checks their file types, sizes,
+permissions on directories and changes during a read. They still count
+toward the entry and depth limits. Neither Core nor the adapter opens
+archived payloads for a live reading. A directory named `archives` under
+`reports`, the runtime or a checkpoint directory gets no exemption.
 
 ## Reproduce
 
@@ -342,3 +351,40 @@ from a waiting dependency using the separate `holds` list. Only its
 node references and the native `outcome` reference are projected.
 A missing list leaves this distinction unknown. Ignore free-form reasons
 and never treat a downstream lock alone as a request to interrupt work.
+
+### Local sidebar projection
+
+The live source sets `Config.Panel` to build a display-only directory during
+the normal publication read. It reuses the plan, progress and event inputs
+and selects node states from the matching state file. Only explicit local
+requests receive display fields. These fields can include private plan
+text and declared relative write scopes. The adapter never opens those
+scopes. It keeps native IDs, ownership, run IDs and checkpoint keys out
+of the projection.
+
+A click can run one bounded, read-only inspection of task evidence, a
+formal pause, the blocked queue or the parallel frontier. Ordinary refreshes
+run none of these extra queries. The adapter checks the publication before
+and after inspection. The live service checks the cursor and registration.
+A saved step is historical guidance and does not authorize a resume.
+
+Acceptance test counters come from a committed coverage report only when
+Core's current reference and reason match its canonical content. An
+unmatched report leaves the counters unavailable. The adapter never
+collects coverage or executes the advertised tests.
+
+Local display clients may also request independent measurements. The reader
+checks the plan context, revision, graph version and Git commit in the bounded file
+`.pyramid/local-v1/measurements.json` produced by `pyramid.py measure`.
+A missing file is normal. Stale or malformed data cannot affect the gate.
+Separately, the adapter can extract historical Vitest summaries from
+digest-verified logs explicitly referenced by the current tasks. It reads
+at most 128 files, 2 MiB each and 8 MiB overall. It never searches for
+reports or sends log text to clients. Repeated runs are distinct rounds,
+not additional tests in a single suite.
+
+For [weekly reports](../../engine/weekly/), the collector retains numeric
+test counts with the verified coverage event time or an independent run's
+completion time. A scoped digest and the attempt number distinguish retries.
+The collector reads no additional files. Undated log rounds stay in the
+task view, and coverage samples and paths stay out of test history.

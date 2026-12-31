@@ -60,7 +60,11 @@ source options. Every listed grant must support the selected sources.
 
 Choose an installed, trusted Pyramid Task 5.3.0 or 5.4.0 runtime, an absolute Python
 executable and its private checkpoint base outside the worktrees. Add
-`-receipts` only to authorize usage evidence. To read counters for an
+`-receipts` only to authorize usage evidence. To include the current plan's
+private model counts and measured Codex worker turns, also pass
+`-activity "$PYRAMID_USAGE_DIR"` with an absolute directory outside the
+worktrees. By default, Pyramid Task uses `$HOME/.local/state/pyramid-task`
+unless `XDG_STATE_HOME` or `PYRAMID_USAGE_DIR` is set. To read counters for an
 explicitly approved account, add `-codex-home "$APPROVED_ACCOUNT_HOME"`.
 The latter works on its own. Installation and removal never change user
 hooks, other jobs, applications or a repository. A missing collector can
@@ -83,7 +87,10 @@ or names the command that does. Monitor never does this itself.
 | `uninstall` | Validate managed releases, stop the job, remove its plist, checksummed files and settings. Keep registration history and all external collectors. |
 
 The job label is `io.github.kmerdan.pyramid-monitor` in the current
-`gui/UID` launchd domain. Login starts the enabled agent. KeepAlive requests
+`gui/UID` launchd domain. Login starts the enabled agent. With
+`-runtime`, the job uses standard macOS scheduling for interactive
+requests. A history-only job keeps background
+scheduling. Rollback writes the older agent format for compatibility. KeepAlive requests
 a restart after a crash, throttled to 15 seconds. On a second start the
 exclusive registry lock protects the running service. On restart the daemon
 can remove a dead socket owned by this user. Never remove a live socket
@@ -106,7 +113,8 @@ The controller checks all three binaries before stopping a running agent.
 For a start, the target daemon holds the registry lock and rehearses its
 migrations on a temporary private copy, including SQLite sidecars. The
 controller atomically switches the version link and verifies a live snapshot
-before committing the new settings. An activation failure attempts to restore
+before committing the new settings. It waits up to 40 seconds for that
+first snapshot. An activation failure attempts to restore
 the previous configuration. A stopped service stays stopped during updates.
 Its migration rehearsal runs on the next start.
 

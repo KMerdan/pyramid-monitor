@@ -62,7 +62,7 @@ func (r *Reader) inspect(ctx context.Context) (publication, error) {
 	if err := interrupted(ctx, dir); err != nil {
 		return p, err
 	}
-	p.metadata, err = inventory(ctx, dir)
+	p.metadata, err = inventoryTree(ctx, dir, filepath.Join(dir, "archives"))
 	if err != nil {
 		return p, err
 	}

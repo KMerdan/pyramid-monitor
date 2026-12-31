@@ -36,15 +36,21 @@ def unique(pairs):
     return result
 
 
-def parse_request(event):
-    """Extract a completed, root, transient Codex request independently of any host."""
+def parse_request(event, *, include_chats=False):
+    """Extract counters from completed root requests, with optional ordinary chats."""
     if not isinstance(event, dict):
+        return
+    # This field distinguishes ephemeral workers from saved chats. Never
+    # resolve, read, hash or persist its value, even with chat collection on.
+    transcript = event.get("transcript_path", True)
+    if transcript is not None and not (
+        include_chats and isinstance(transcript, str) and transcript.strip()
+    ):
         return
     if (
         event.get("hook_event_name") != "PostModelRequest"
         or event.get("status") != "completed"
         or event.get("kind") != "sampling"
-        or event.get("transcript_path", True) is not None
         or event.get("thread_id") != event.get("session_id")
     ):
         return
@@ -86,11 +92,11 @@ def directory_key(path):
     return hashlib.sha256(f"{st.st_dev}:{st.st_ino}:{path}".encode()).hexdigest()
 
 
-def collect(event, session, store):
+def collect(event, session, store, *, chat_root=None):
     """Bind diagnostics to the exact working directory and an anonymous Orca origin."""
     if not identifier(session):
         return
-    parsed = parse_request(event)
+    parsed = parse_request(event, include_chats=chat_root is not None)
     if not parsed:
         return
     key, request, row = parsed
@@ -100,9 +106,12 @@ def collect(event, session, store):
     root = Path(cwd).resolve(strict=True)
     if not root.is_dir() or store.is_relative_to(root):
         return
+    scope = directory_key(root)
+    if event["transcript_path"] is not None and scope != chat_root:
+        return
     worktree = hashlib.sha256(str(root).encode()).hexdigest()
     row["origin"] = digest(["orca", worktree, session])
-    folder = store / directory_key(root)
+    folder = store / scope
     if folder.resolve() != folder:
         return
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -128,11 +137,12 @@ def collect(event, session, store):
 
 def main():
     try:
+        args = sys.argv[1:]
+        if args and not (len(args) == 2 and args[0] == "--include-chats"):
+            return
         session = os.environ.get("ORCA_AGENT_SESSION_ID")
         home = Path(os.environ.get("CODEX_HOME", ""))
         if not identifier(session) or not home.is_absolute() or home.resolve(strict=True) != home:
-            return
-        if Path(__file__).resolve().parent != home / "pyramid-monitor":
             return
         accounts = Path.home() / "Library/Application Support/orca/codex-accounts"
         if home.parent.parent != accounts or home.name != "home":
@@ -141,10 +151,20 @@ def main():
         if info.st_uid != os.getuid() or info.st_mode & 0o022:
             return
         account = directory_key(home)
-        store = Path.home() / ".local/state/pyramid-monitor/codex" / account
+        state = Path.home() / ".local/state/pyramid-monitor"
+        # Orca may replace the old account directory with a shared symlink.
+        # Only accept the exact private location or an unlinked legacy copy.
+        location = Path(__file__).parent
+        if location.resolve() != location or location not in (
+            state / "hooks" / account,
+            home / "pyramid-monitor",
+        ):
+            return
+        store = state / "codex" / account
         raw = sys.stdin.buffer.read(65537)
         if len(raw) <= 65536:
-            collect(json.loads(raw, object_pairs_hook=unique), session, store)
+            event = json.loads(raw, object_pairs_hook=unique)
+            collect(event, session, store, chat_root=args[1] if args else None)
     except (ValueError, TypeError, OSError, RuntimeError, OverflowError):
         # A diagnostic must not interrupt the model call or echo its input.
         return

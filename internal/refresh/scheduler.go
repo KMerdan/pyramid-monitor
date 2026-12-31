@@ -367,7 +367,10 @@ func (h *Binding[T]) poll(last Snapshot[T]) (*T, error) {
 		opened.look(after.Objects()...)
 	}
 	unsure := errors.Is(err, pyramid.ErrUnsure)
-	if h.lost(before, seen, again) || single.touched(opened, nil) || voids(err) && !unsure && late == nil && before != after {
+	// Recheck candidate parents during a read, without making unrelated
+	// directory churn a reason to recompute a stable snapshot between reads.
+	moved := before != after || !maps.Equal(seen.trees, again.trees)
+	if h.lost(before, seen, again) || single.touched(opened, nil) || voids(err) && !unsure && late == nil && moved {
 		return nil, errLate
 	}
 	if unsure {
@@ -379,8 +382,8 @@ func (h *Binding[T]) poll(last Snapshot[T]) (*T, error) {
 	// A file of the repository that was written meanwhile can hide a denial,
 	// just as one of the project. Packs grow as long as a fetch runs, and only
 	// an answer that lacks a commit can come from those. See below.
-	if before != after || seen.activity.touched(again.activity, nil) || changed.Pyramid() && seen.places.rewritten(again.places, objects) {
-		return nil, errMoved
+	if moved || seen.activity.touched(again.activity, nil) || changed.Pyramid() && seen.places.rewritten(again.places, objects) {
+		return nil, h.hold(before, pyramid.ErrChanged)
 	}
 	// What was written to the repository meanwhile can hide that Git was kept
 	// out of it, or was the reason itself. That goes for the directories above

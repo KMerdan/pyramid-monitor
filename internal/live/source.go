@@ -20,6 +20,7 @@ import (
 	"github.com/KMerdan/pyramid-monitor/internal/store"
 	"github.com/KMerdan/pyramid-monitor/internal/usage"
 	"github.com/KMerdan/pyramid-monitor/protocol/insights"
+	"github.com/KMerdan/pyramid-monitor/protocol/plan"
 )
 
 type Options struct {
@@ -92,7 +93,7 @@ func start(parent context.Context, regs []*store.Registration, opts Options, cfg
 			stop()
 			return nil, nil, store.ErrScope
 		}
-		in := refresh.Inputs{Python: opts.Python, Runtime: opts.Runtime, CheckpointDir: opts.CheckpointDir, ActivityDir: opts.Activity, Receipts: opts.Receipts}
+		in := refresh.Inputs{Python: opts.Python, Runtime: opts.Runtime, CheckpointDir: opts.CheckpointDir, ActivityDir: opts.Activity, Receipts: opts.Receipts, UsageOnly: !native}
 		// Probes and the read run serially on this binding. The scheduler
 		// rechecks the stamp before committing an immutable publication.
 		var scoped history.View
@@ -119,7 +120,7 @@ func start(parent context.Context, regs []*store.Registration, opts Options, cfg
 			}
 		}
 		adapter := pyramid.Config{WorktreeID: reg.ID(), Root: reg.Root(), Python: opts.Python, Runtime: opts.Runtime, CheckpointDir: opts.CheckpointDir,
-			ActivityDir: opts.Activity, CollectUsage: opts.Receipts}
+			ActivityDir: opts.Activity, CollectUsage: opts.Receipts, Panel: true}
 		read := func(ctx context.Context, changes refresh.Changes, prev *sample) (sample, error) {
 			var out sample
 			if prev != nil {
@@ -166,6 +167,9 @@ func start(parent context.Context, regs []*store.Registration, opts Options, cfg
 			if opts.Account != "" {
 				out.metrics["meter.codex"] = known(1)
 			}
+			if opts.Activity != "" {
+				out.metrics["meter.worker"] = known(1)
+			}
 			if opts.Receipts {
 				out.metrics["meter.receipts"] = known(1)
 			}
@@ -176,6 +180,9 @@ func start(parent context.Context, regs []*store.Registration, opts Options, cfg
 		}
 		commit := func(ctx context.Context, v *sample) error {
 			if err := ingest.Publication(ctx, reg, v.native.Observations, v.counters); err != nil {
+				return err
+			}
+			if err := ingest.TestReports(ctx, reg, v.native.TestReports(v.observed)); err != nil {
 				return err
 			}
 			state, err := reg.Snapshot(ctx)
@@ -254,15 +261,19 @@ func (s *source) Snapshot(ctx context.Context, r *store.Registration) (service.S
 	if err != nil {
 		return service.Snapshot{}, err
 	}
-	out := service.Snapshot{Cursor: snap.Cursor, AsOf: snap.Value.observed, Freshness: "current", Metrics: snap.Value.metrics, Insights: snap.Value.insights}
+	out := service.Snapshot{Panel: snap.Value.native.Panel, Cursor: snap.Cursor, AsOf: snap.Value.observed, Freshness: "current", Metrics: snap.Value.metrics, Insights: snap.Value.insights}
+	if !snap.Stale {
+		out.Measurements = measurementDetails(snap.Value.native)
+	}
 	if snap.Stale {
 		out.Freshness = "stale"
+		out.Panel = nil
 		out.Insights = nil
 		out.Metrics = maps.Clone(out.Metrics)
 		// These hold for the sources at that time only. A requirement, an
 		// audit or a count is still a fact about the past.
 		for _, key := range []string{"current_proof", "released", "linked_revision", "coverage_bp", "covered_lines", "total_lines",
-			"evidence_bp", "proofs_current", "proofs_stale", "proofs_missing"} {
+			"qa_passed", "qa_failed", "qa_skipped", "evidence_bp", "proofs_current", "proofs_stale", "proofs_missing"} {
 			if _, ok := out.Metrics[key]; ok {
 				out.Metrics[key] = service.Metric{State: "unavailable", Reason: "incomplete"}
 			}
@@ -318,4 +329,31 @@ func (s *source) Subscribe(ctx context.Context, r *store.Registration, after str
 		}
 	}()
 	return ch, cancel, nil
+}
+
+func (s *source) Inspect(ctx context.Context, reg *store.Registration, after, selection string) (plan.Inspection, error) {
+	var empty plan.Inspection
+	h := s.bindings[reg]
+	if h == nil {
+		return empty, store.ErrScope
+	}
+	snap, err := h.Snapshot(ctx)
+	if err != nil {
+		return empty, err
+	}
+	if snap.Stale || snap.Cursor != after {
+		return empty, store.ErrCursor
+	}
+	out, err := snap.Value.native.InspectPanel(ctx, selection)
+	if err != nil {
+		return empty, err
+	}
+	latest, err := h.Snapshot(ctx)
+	if err != nil {
+		return empty, err
+	}
+	if latest.Stale || latest.Cursor != after {
+		return empty, store.ErrCursor
+	}
+	return out, nil
 }

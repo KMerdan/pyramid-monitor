@@ -91,10 +91,21 @@ func TestDeniedFilesOfCore(t *testing.T) {
 				restore := deny(t, path)
 				defer restore()
 				switch view, err := r.Read(t.Context(), fixedClock); {
-				case kind == "checkpoint.head" && r.snapshot:
-					// That reply goes on without the part that it cannot tell.
-					if _, unknown := view.Omitted["continuation"]; err != nil || !unknown || len(view.Continuations) != 0 {
-						t.Errorf("a denied checkpoint gave %+v, %v", view, err)
+				case r.snapshot && (kind == "checkpoint.head" || kind == "checkpoint"):
+					// Newer Core can keep a public handoff when a private head
+					// or its payload is unreadable. Check the native reply.
+					must(t, err)
+					var native observation
+					must(t, json.Unmarshal(fixtureCLI(t, cfg, "inspect", "--snapshot", "--max-agents", "3"), &native))
+					_, unknown := native.Omitted["continuation"]
+					_, omitted := view.Omitted["continuation"]
+					if !unknown {
+						if kind == "checkpoint.head" || !reflect.DeepEqual(view, good) {
+							t.Error("denied checkpoint still advertised")
+						}
+					} else if !omitted || native.Continuation == nil || len(view.Continuations) != len(native.Continuation.Nodes) ||
+						len(view.Continuations) > 1 || len(view.Continuations) == 1 && view.Continuations[0] != (Continuation{"RESEARCH-101", "paused", false, true, "unknown"}) {
+						t.Error("a partial checkpoint lost the public handoff or asserted private evidence")
 					}
 				case need:
 					if err != ErrAccess || !reflect.DeepEqual(view, Snapshot{}) {
@@ -124,7 +135,16 @@ func TestDeniedFilesOfCore(t *testing.T) {
 				}
 				return nil
 			}
-			must(t, filepath.WalkDir(meta, visit))
+			// Newer runtimes bind a checkpoint to the lock's identity and
+			// change time. Even a restored chmod selects another workspace.
+			// Test the lock last, while the rest still use the saved draft.
+			lock := filepath.Join(meta, "lock")
+			must(t, filepath.WalkDir(meta, func(path string, entry fs.DirEntry, err error) error {
+				if path == lock {
+					return err
+				}
+				return visit(path, entry, err)
+			}))
 			if mode == "greenfield" {
 				must(t, filepath.WalkDir(cfg.CheckpointDir, visit))
 			}
@@ -182,6 +202,22 @@ func TestDeniedFilesOfCore(t *testing.T) {
 			again, err := r.Read(t.Context(), fixedClock)
 			if err != nil || !reflect.DeepEqual(again, good) {
 				t.Fatalf("no reading after access came back: %v", err)
+			}
+			if _, err := os.Lstat(lock); !os.IsNotExist(err) {
+				must(t, filepath.WalkDir(lock, visit))
+				restored, err := r.Read(t.Context(), fixedClock)
+				must(t, err)
+				if mode == "greenfield" {
+					var current struct{ Nodes []activeRow }
+					must(t, json.Unmarshal(fixtureCLI(t, cfg, "inspect", "--continuation"), &current))
+					if len(current.Nodes) != 1 || len(good.Continuations) != 1 {
+						t.Fatal("missing paused task after lock replacement")
+					}
+					good.Continuations[0].SavedCheckpoint = current.Nodes[0].Checkpoint != ""
+				}
+				if !reflect.DeepEqual(restored, good) {
+					t.Fatal("unrelated data changed after restoring lock access")
+				}
 			}
 			t.Logf("needed %v, not needed %v, without a word about access %v", seen[true], seen[false], unnamed)
 		})

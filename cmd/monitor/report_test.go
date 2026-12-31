@@ -78,7 +78,9 @@ func TestReportGoldenAndIndependentCounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	contract := schema.Properties.Metrics
-	if len(view.Metrics) != contract.MaxProperties || len(contract.Required) != contract.MaxProperties {
+	// A CI-only capture keeps the old fixed projection. Two optional
+	// groups add four Core and five independent report metrics.
+	if len(view.Metrics) != len(contract.Required) || len(contract.Required)+9 != contract.MaxProperties {
 		t.Fatal("unexpected metric count")
 	}
 	for _, key := range contract.Required {

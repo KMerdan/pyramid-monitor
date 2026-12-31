@@ -139,7 +139,7 @@ func (c *session) dispatch(req *call) bool {
 		// The grant or checkout may have changed while the request was in flight.
 		if err := c.check(ctx, req.scope); err != nil {
 			issue = failure(err)
-		} else if _, ok := result.(reading); ok && c.denials != c.grant.reg.Denials() {
+		} else if _, ok := result.(reading); (ok || req.method == "monitor.inspect") && c.denials != c.grant.reg.Denials() {
 			issue = unavailable // another client may already know
 		}
 	}
@@ -185,6 +185,9 @@ func (c *session) handle(ctx context.Context, r request) (any, *fault) {
 		caps := []string{"snapshot", "subscribe"}
 		if c.minor >= 1 {
 			caps = append(caps, "insights")
+			if _, ok := c.server.source.(Inspector); ok {
+				caps = append(caps, "plan_details", "inspect", "measurements")
+			}
 		}
 		if _, ok := c.server.source.(Reporter); ok {
 			caps = append(caps, "report")
@@ -198,8 +201,21 @@ func (c *session) handle(ctx context.Context, r request) (any, *fault) {
 		return nil, failure(err)
 	}
 	src, reg := c.server.source, c.grant.reg
+	if _, ok := src.(Inspector); r.details && (!ok || c.minor < 1) {
+		return nil, invalidParams
+	}
 	c.denials = reg.Denials()
 	switch r.method {
+	case "monitor.inspect":
+		provider, ok := src.(Inspector)
+		if c.minor < 1 || !ok {
+			return nil, unknownMethod
+		}
+		view, err := provider.Inspect(ctx, reg, r.after, r.selection)
+		if err != nil {
+			return nil, failure(err)
+		}
+		return map[string]any{"kind": "inspection", "worktree_id": r.scope, "cursor": r.after, "selection": r.selection, "view": view}, nil
 	case "monitor.subscribe":
 		if c.stop != nil {
 			return nil, unavailable
@@ -250,6 +266,17 @@ func (c *session) handle(ctx context.Context, r request) (any, *fault) {
 	// publication with current recommendations.
 	if c.minor == 0 || out.Kind != "snapshot" || out.Freshness != "current" {
 		out.Insights = nil
+	}
+	if r.details && out.Insights != nil && out.Insights.Plan != "" {
+		out.Plan = out.Panel
+		if r.measurements && out.Plan != nil && out.Measurements != nil {
+			panel := *out.Plan
+			panel.Measurements = out.Measurements
+			out.Plan = &panel
+		}
+		if out.Plan == nil {
+			out.Omission = "unavailable"
+		}
 	}
 	out.AsOf = out.AsOf.UTC()
 	if !out.valid() {

@@ -38,9 +38,10 @@ worktrees. Every grant using this reader requires a Git checkout with pinned
 - Add `-activity DIR` to count the model requests that Pyramid Task recorded
   for the registered plan. `DIR` is its private usage directory and covers all
   projects of this user. Pyramid Task itself reads it without a write and
-  returns totals only, no request, cost or session. Without this option or
-  with a runtime that has no such report the counts stay unavailable. The
-  macOS service manager does not accept this option yet.
+  returns counts for the bound plan only. Runtimes that capture Codex
+  worker turns also report measured subtotals. No prompts or session
+  identifiers enter this path. The macOS service manager accepts the same
+  flag with a runtime. Omit it to leave this private source disabled.
 - Supply [explicit local history paths](../../adapter/history/) to include
   ordinary Codex, Claude Code or OpenCode activity in snapshots and reports.
   These inputs also work without the runtime or request hook.
@@ -87,7 +88,7 @@ answer in time. Once that is repaired the same ID goes on.
 | No access to | Noticed |
 | --- | --- |
 | The checkout, its repository or a directory above them, the parts of `.git` that identify it, `.pyramid` or a directory directly in it | With the next request, without one within about five seconds |
-| A deeper directory, any directory of the source tree, a file that a read opens or this plan's checkpoints | With the next pass. One starts every five seconds and takes as long as a read. |
+| A deeper metadata directory, a directory on a [candidate path](../refresh/README.md#work-and-detection-bounds), a file that a read opens or this plan's checkpoints | With the next pass. One starts every five seconds and takes as long as a read. |
 | Any of these only for a moment while a read runs | At the end of that read. Its result is discarded, whatever it was, and another read follows at once. |
 
 The [reader](../../adapter/pyramid/README.md#denied-access) lists what a read

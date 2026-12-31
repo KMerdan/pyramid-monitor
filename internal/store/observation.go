@@ -15,6 +15,7 @@ import (
 )
 
 var (
+	runPattern     = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	keyPattern     = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$`)
 	instantPattern = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?Z$`)
 	contextPattern = regexp.MustCompile(`^CTX-[A-F0-9]{32}$`)
@@ -59,9 +60,41 @@ func integer(v any, min, max uint64) bool {
 	return ok && err == nil && min <= n && n <= max
 }
 
+// Summary rows carry bounded counters for one attempt. The digest and
+// attempt also form the occurrence ID, preventing a second ID for a retry.
+func testSummary(obj, prov, data object) bool {
+	if obj["source"] != "pyramid.tests" || obj["type"] != "pyramid.test.summary" || obj["pyramid"] != nil ||
+		!fields(prov, "adapter basis", "") || !fields(data, "run attempt passed failed skipped", "") ||
+		!runPattern.MatchString(text(data["run"])) || !integer(data["attempt"], 1, 1_000_000) ||
+		obj["id"] != text(data["run"])+"."+data["attempt"].(json.Number).String() {
+		return false
+	}
+	limit := uint64(1_000_000_000)
+	core := prov["adapter"] == "pyramid" && prov["basis"] == "published"
+	if core {
+		if !integer(data["attempt"], 1, 1) {
+			return false
+		}
+		limit = 1 << 40
+	} else if prov["basis"] != "measured" || prov["adapter"] != "junit" && prov["adapter"] != "vitest" {
+		return false
+	}
+	nonempty := false
+	for _, name := range []string{"passed", "failed", "skipped"} {
+		if !integer(data[name], 0, limit) {
+			return false
+		}
+		nonempty = nonempty || data[name].(json.Number).String() != "0"
+	}
+	return core || nonempty
+}
+
 func evidence(obj object) bool {
 	prov, _ := obj["provenance"].(object)
 	data, _ := obj["data"].(object)
+	if obj["source"] == "pyramid.tests" || obj["type"] == "pyramid.test.summary" {
+		return testSummary(obj, prov, data)
+	}
 	if !fields(prov, "adapter basis", "attempt_id evidence_id") ||
 		!slices.Contains([]string{"published", "measured", "estimated"}, text(prov["basis"])) ||
 		!fields(data, "", "subject phase outcome input_tokens output_tokens") || len(data) == 0 {
@@ -100,6 +133,10 @@ func evidence(obj object) bool {
 			return false
 		}
 	}
+	return true
+}
+
+func extensions(obj object) bool {
 	if raw, ok := obj["extensions"]; ok {
 		ext, ok := raw.(object)
 		if !ok || len(ext) > 16 {
@@ -131,11 +168,11 @@ func decode(raw json.RawMessage, binding, source string) (event, bool) {
 		"schema worktree_id source id type time observed_at provenance freshness data", "pyramid extensions") ||
 		obj["schema"] != "monitor-observation-v1" || obj["worktree_id"] != binding || obj["source"] != source ||
 		!keyPattern.MatchString(text(obj["id"])) || !keyPattern.MatchString(text(obj["type"])) ||
-		!slices.Contains([]string{"current", "stale", "unknown"}, text(obj["freshness"])) || !evidence(obj) {
+		!slices.Contains([]string{"current", "stale", "unknown"}, text(obj["freshness"])) || !evidence(obj) || !extensions(obj) {
 		return event{}, false
 	}
 	occurred, ok := instant(obj["time"])
-	if _, valid := instant(obj["observed_at"]); !ok || !valid {
+	if observed, valid := instant(obj["observed_at"]); !ok || !valid || source == "pyramid.tests" && occurred.After(observed) {
 		return event{}, false
 	}
 	body, _ := json.Marshal(obj)

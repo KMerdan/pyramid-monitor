@@ -49,6 +49,29 @@ type Activity struct {
 	Attempts          *uint64
 	Results, Unlinked uint64
 	Truncated         bool
+	Worker            *WorkerUsage
+}
+
+// WorkerUsage is a subtotal for one plan, never a list of identifiable requests.
+// Pointers distinguish a measured zero from an omitted counter.
+type WorkerUsage struct {
+	Source    string  `json:"source"`
+	Turns     uint64  `json:"turns"`
+	Input     *uint64 `json:"input_tokens"`
+	Cached    *uint64 `json:"cached_input_tokens"`
+	Output    *uint64 `json:"output_tokens"`
+	Reasoning *uint64 `json:"reasoning_output_tokens"`
+	Total     *uint64 `json:"total_tokens"`
+}
+
+func (w *WorkerUsage) valid(attempts *uint64) bool {
+	if w == nil {
+		return true
+	}
+	return attempts != nil && w.Source == "codex_app_server" && w.Turns > 0 && w.Turns <= min(*attempts, 4096) &&
+		w.Input != nil && w.Cached != nil && w.Output != nil && w.Reasoning != nil && w.Total != nil &&
+		*w.Total <= 1<<53-1 && *w.Input <= *w.Total && *w.Output == *w.Total-*w.Input &&
+		*w.Cached <= *w.Input && *w.Reasoning <= *w.Output
 }
 
 type observation struct {
@@ -75,6 +98,7 @@ type observation struct {
 		Max    int `json:"max_agents"`
 		Groups []struct {
 			IDs    []string `json:"task_ids"`
+			Join   string   `json:"join_gate"`
 			Agents int      `json:"recommended_subagents"`
 		}
 		Serial []string
@@ -93,6 +117,7 @@ type observation struct {
 		Results   *uint64 `json:"result_count"`
 		Unlinked  *uint64 `json:"unlinked_count"`
 		Truncated *bool
+		Worker    *WorkerUsage `json:"worker_usage"`
 	}
 	Omitted map[string]*uint64
 }
@@ -167,23 +192,27 @@ func (d observation) view(c Context, activity bool) (Snapshot, error) {
 	// nothing was checked, not that nothing is missing.
 	if d.Offers.Proofs && s.Mode == "candidate-bound" {
 		view.Proofs = &Proofs{}
-		seen := map[string]bool{}
+		view.proofRows = make(map[string]string)
 		for _, row := range e.Proofs {
 			count := map[string]*uint64{"current": &view.Proofs.Current, "stale": &view.Proofs.Stale, "missing": &view.Proofs.Missing}[row.Freshness]
-			if count == nil || seen[row.Node] || !key.MatchString(row.Node) {
+			if count == nil || view.proofRows[row.Node] != "" || !key.MatchString(row.Node) {
 				return Snapshot{}, ErrInvalid
 			}
-			seen[row.Node] = true
+			view.proofRows[row.Node] = row.Freshness
 			*count++
 		}
 	}
+	if view.Coverage != nil && e.Coverage.Current.Evidence != nil && evidenceRef.MatchString(*e.Coverage.Current.Evidence) {
+		view.testRef = *e.Coverage.Current.Evidence
+	}
 	if a := d.Activity; activity {
 		if view.Activity = (&Activity{Status: "unsupported"}); d.Offers.Activity {
-			if a == nil || a.Results == nil || a.Unlinked == nil || *a.Unlinked > *a.Results || a.Truncated == nil ||
+			if a == nil || a.Results == nil || a.Unlinked == nil || *a.Unlinked > *a.Results || a.Truncated == nil || !a.Worker.valid(a.Attempts) ||
+				a.Worker != nil && a.Status == "empty" ||
 				!slices.Contains([]string{"available", "empty", "partial", "unavailable"}, a.Status) || (a.Attempts == nil) != (a.Status == "unavailable") {
 				return Snapshot{}, ErrInvalid
 			}
-			view.Activity = &Activity{a.Status, a.Attempts, *a.Results, *a.Unlinked, *a.Truncated}
+			view.Activity = &Activity{a.Status, a.Attempts, *a.Results, *a.Unlinked, *a.Truncated, a.Worker}
 		}
 	}
 	rows, frontier := d.Continuation.Nodes, d.Frontier
@@ -226,6 +255,9 @@ func (d observation) view(c Context, activity bool) (Snapshot, error) {
 		// group lost members on its way and must not be recommended.
 		if g.Agents != len(g.IDs)-1 {
 			return Snapshot{}, ErrInvalid
+		}
+		if len(groups) == 0 {
+			view.joinGate = g.Join
 		}
 		groups = append(groups, g.IDs)
 	}

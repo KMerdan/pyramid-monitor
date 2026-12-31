@@ -63,31 +63,95 @@ def guard(home):
     )
 
 
-def managed(group, directory):
+def directory_key(path):
+    st = path.stat()
+    return hashlib.sha256(f"{st.st_dev}:{st.st_ino}:{path}".encode()).hexdigest()
+
+
+def managed(group, home, directory):
     if not isinstance(group, dict) or set(group) != {"hooks"} or not isinstance(group["hooks"], list):
-        return False
+        return
     if len(group["hooks"]) != 1:
-        return False
+        return
     hook = group["hooks"][0]
-    if not isinstance(hook, dict) or hook.get("statusMessage") != NAME:
-        return False
+    if not isinstance(hook, dict) or hook.get("statusMessage") != NAME or hook.get("type") != "command":
+        return
     command = hook.get("command", "")
-    prefix = guard(directory.parent)
+    if not isinstance(command, str):
+        return
+    prefix = guard(home)
     if command.startswith(prefix) and command.endswith(SILENT):
         command = command[len(prefix) : -len(SILENT)]
     elif command.startswith(prefix + "exec ") and command.endswith("; fi"):
         # Upgrade registrations created by the prototype in place.
         command = command[len(prefix + "exec ") : -4]
-    args = shlex.split(command)
-    return (
-        len(args) == 4
-        and args[1:3] == ["-I", "-B"]
-        and Path(args[3]).parent == directory
-        and re.fullmatch(r"observer-[a-f0-9]{64}\.py", Path(args[3]).name) is not None
-    )
+    else:
+        return
+    try:
+        args = shlex.split(command)
+    except ValueError:
+        return
+    if len(args) not in (4, 6) or args[1:3] != ["-I", "-B"]:
+        return
+    if len(args) == 6 and (args[4] != "--include-chats" or not re.fullmatch("[a-f0-9]{64}", args[5])):
+        return
+    observer = Path(args[3])
+    if not re.fullmatch(r"observer-[a-f0-9]{64}\.py", observer.name):
+        return
+    if observer.parent == home / "pyramid-monitor" or (
+        observer.parent.parent == directory.parent and re.fullmatch("[a-f0-9]{64}", observer.parent.name)
+    ):
+        return args
 
 
-def private_copy(path, data):
+def observer_status(args, home, directory):
+    observer = Path(args[3])
+    if observer.parent == home / "pyramid-monitor":
+        if observer.parent.is_symlink():
+            return "legacy-symlink"
+    elif observer.parent != directory:
+        # A rebuilt mirror has a new account directory identity. Do not
+        # inspect the referenced old account's files or register twice.
+        return "stale-account"
+    if observer.resolve() != observer:
+        return "unsafe"
+    code = current(observer)
+    if code is None:
+        return "missing"
+    if observer.name != "observer-" + hashlib.sha256(code).hexdigest() + ".py":
+        return "changed"
+    return "current" if code == Path(__file__).with_name("observe.py").read_bytes() else "outdated"
+
+
+def counter_files(home, root):
+    # Inspect only names and metadata in this ledger. The bounded Go reader
+    # validates the evidence and the service separately checks attribution.
+    folder = Path.home() / ".local/state/pyramid-monitor/codex" / directory_key(home) / directory_key(root)
+    if not root.is_dir() or folder.is_relative_to(root) or folder.resolve() != folder:
+        return "unavailable"
+    try:
+        info = folder.stat()
+    except FileNotFoundError:
+        return "0"
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        return "unavailable"
+    count = 0
+    with os.scandir(folder) as entries:
+        for i, entry in enumerate(entries):
+            if i >= 16384:
+                return "over import limit"
+            if re.fullmatch(r"(?:[a-f0-9]{64}-){2}[a-f0-9]{64}\.json", entry.name) and entry.is_file(
+                follow_symlinks=False
+            ):
+                count += 1
+    return str(count)
+
+
+def private_copy(path, data, preflight):
+    if preflight:
+        if current(path) not in (None, data):
+            raise ValueError("Unexpected contents in a pinned file.")
+        return
     try:
         with path.open("xb") as handle:
             os.fchmod(handle.fileno(), 0o600)
@@ -97,52 +161,64 @@ def private_copy(path, data):
             raise ValueError("Unexpected contents in a pinned file.")
 
 
-def configure(home, action, destination, *, preflight=False):
-    directory = home / "pyramid-monitor"
+def configure(home, action, destination, *, preflight=False, root_key=None):
+    # Keep pinned code and backups out of Orca's replaceable account mirror.
+    directory = Path.home() / ".local/state/pyramid-monitor/hooks" / directory_key(home)
     path = destination / "hooks.json"
     original = current(path)
     cfg = json.loads(original, object_pairs_hook=unique) if original is not None else {}
     groups = cfg.setdefault("hooks", {}).setdefault(EVENT, [])
     if not isinstance(groups, list):
         raise TypeError("Unexpected PostModelRequest settings.")
-    ours = [i for i, g in enumerate(groups) if managed(g, directory)]
+    ours = {i: args for i, g in enumerate(groups) if (args := managed(g, home, directory))}
     if len(ours) > 1:
         raise ValueError("Multiple Monitor hooks found. No changes made.")
-    if action == "status":
-        return "registered (trust unknown, verify in /hooks)" if ours else "absent"
-    if preflight:
-        return
-    if action == "disable" and not ours:
+    if action in ("status", "disable") and not ours:
         return "absent"
-    directory.mkdir(mode=0o700, exist_ok=True)
-    if (
-        directory.resolve() != directory
-        or directory.stat().st_uid != os.getuid()
-        or directory.stat().st_mode & 0o077
+    index = next(iter(ours), None)
+    if action == "status":
+        args = ours[index]
+        chats = "on" if args[4:] else "off"
+        if args[4:] and root_key:
+            chats += " (this worktree)" if args[5] == root_key else " (other worktree)"
+        state = observer_status(args, home, directory)
+        return f"registered (include-chats={chats}, observer={state}, trust unknown, verify in /hooks)"
+    if directory.resolve() != directory:
+        raise ValueError("Unsafe monitor directory.")
+    if not preflight:
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if directory.exists() and (
+        not directory.is_dir() or directory.stat().st_uid != os.getuid() or directory.stat().st_mode & 0o077
     ):
         raise ValueError("Unsafe monitor directory.")
     if action == "enable":
         code = Path(__file__).with_name("observe.py").read_bytes()
         observer = directory / ("observer-" + hashlib.sha256(code).hexdigest() + ".py")
-        private_copy(observer, code)
-        command = shlex.join([str(Path(sys.executable).resolve()), "-I", "-B", str(observer)])
-        command = guard(home) + command + SILENT
+        private_copy(observer, code, preflight)
+        args = [str(Path(sys.executable).resolve()), "-I", "-B", str(observer)]
+        if root_key:
+            args.extend(["--include-chats", root_key])
+        command = guard(home) + shlex.join(args) + SILENT
         group = {
             "hooks": [{"type": "command", "command": command, "timeout": 3, "statusMessage": NAME}]
         }
         if ours:
-            if groups[ours[0]] == group:
+            if groups[index] == group:
                 return "already registered"
-            groups[ours[0]] = group
+            groups[index] = group
         else:
             groups.append(group)
     else:
-        groups.pop(ours[0])
+        groups.pop(index)
         if not groups:
             del cfg["hooks"][EVENT]
     if original is not None:
         backup = directory / ("before-" + hashlib.sha256(original).hexdigest() + ".json")
-        private_copy(backup, original)
+        private_copy(backup, original, preflight)
+    if preflight:
+        change = "replace" if ours else "add"
+        mode = "on for this worktree" if root_key else "off"
+        return f"would {change} Monitor hook (include-chats={mode})"
     # No trust decisions or other Codex settings are written here.
     with tempfile.NamedTemporaryFile("w", dir=destination, delete=False) as handle:
         temp = Path(handle.name)
@@ -163,8 +239,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("enable", "status", "disable"))
     parser.add_argument(
-        "--worktree", type=Path, help="Show the current Orca session label for this root with status"
+        "--worktree", type=Path, help="Select an exact chat root for enable or inspect this root with status."
     )
+    parser.add_argument(
+        "--include-chats",
+        action="store_true",
+        help="Include new ordinary Orca root requests only in the specified worktree.",
+    )
+    parser.add_argument("--dry-run", action="store_true", help="Preview enable without writing any files.")
     parser.add_argument(
         "--shared",
         action="store_true",
@@ -172,8 +254,18 @@ def main():
     )
     args = parser.parse_args()
     action = args.action
-    if args.worktree and action != "status":
-        parser.error("--worktree applies only to status")
+    if args.dry_run and action != "enable":
+        parser.error("--dry-run applies only to enable")
+    if args.worktree and action != "status" and not args.include_chats:
+        parser.error("--worktree requires status or enable --include-chats")
+    if args.include_chats and action != "enable":
+        parser.error("--include-chats applies only to enable")
+    if args.include_chats and not args.worktree:
+        parser.error("--include-chats requires --worktree")
+    root = args.worktree.resolve(strict=True) if args.worktree else None
+    if root and not root.is_dir():
+        parser.error("--worktree requires a directory")
+    root_key = directory_key(root) if root else None
     home = account()
     if not args.shared and action != "status" and (home / ".orca-managed-home").exists():
         raise ValueError("Orca rebuilds this mirror. Use --shared for the account-guarded source.")
@@ -187,16 +279,20 @@ def main():
     fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        if args.shared:
+        if args.shared and action != "status" and not args.dry_run:
             # Validate both inputs before changing either of them.
-            configure(home, action, home, preflight=True)
-            print("Shared source", configure(home, action, directory))
-        print(configure(home, action, home))
-        if args.worktree:
+            configure(home, action, home, preflight=True, root_key=root_key)
+        if args.shared:
+            shared = configure(home, action, directory, preflight=args.dry_run, root_key=root_key)
+            print("Shared source", shared)
+        print(configure(home, action, home, preflight=args.dry_run, root_key=root_key))
+        if action == "status" and root:
+            print("Worktree counter files (unverified)", counter_files(home, root))
             session = os.getenv("ORCA_AGENT_SESSION_ID")
             if not session:
-                raise ValueError("No Orca session identifier is available.")
-            worktree = hashlib.sha256(str(args.worktree.resolve(strict=True)).encode()).hexdigest()
+                print("Orca session unavailable")
+                return
+            worktree = hashlib.sha256(str(root).encode()).hexdigest()
             label = json.dumps(["orca", worktree, session], ensure_ascii=False, separators=(",", ":"))
             print("Orca session", hashlib.sha256(label.encode()).hexdigest()[:6].upper())
     finally:
