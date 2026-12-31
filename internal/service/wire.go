@@ -10,6 +10,7 @@ import (
 	"github.com/KMerdan/pyramid-monitor/internal/offline"
 	"github.com/KMerdan/pyramid-monitor/internal/store"
 	"github.com/KMerdan/pyramid-monitor/protocol"
+	"github.com/KMerdan/pyramid-monitor/protocol/plan"
 )
 
 const rpcTimeout = 4 * time.Second
@@ -81,6 +82,8 @@ func decode(raw json.RawMessage) object {
 }
 
 type request struct {
+	selection                             string
+	details                               bool
 	minor                                 uint16
 	id, method, scope, after, sub, target string
 	window                                Window
@@ -117,7 +120,11 @@ func parse(raw json.RawMessage) request {
 			r.issue = unsupportedVersion
 		}
 	case "monitor.snapshot":
-		valid = p.has("worktree_id") && key.MatchString(r.scope)
+		r.details = p.has("worktree_id", "details") && string(p["details"]) == "true"
+		valid = (r.details || p.has("worktree_id")) && key.MatchString(r.scope)
+	case "monitor.inspect":
+		r.after, r.selection = p.str("after"), p.str("selection")
+		valid = p.has("worktree_id", "after", "selection") && key.MatchString(r.scope) && key.MatchString(r.after) && key.MatchString(r.selection)
 	case "monitor.subscribe":
 		r.after = p.str("after")
 		valid = p.has("worktree_id", "after") && key.MatchString(r.scope) && key.MatchString(r.after)
@@ -141,8 +148,10 @@ func parse(raw json.RawMessage) request {
 }
 
 type reading struct {
-	Kind string `json:"kind"`
-	ID   string `json:"worktree_id"`
+	Plan     *plan.Details `json:"plan,omitempty"`
+	Omission string        `json:"plan_omitted,omitempty"`
+	Kind     string        `json:"kind"`
+	ID       string        `json:"worktree_id"`
 	Snapshot
 	Window *Window `json:"window,omitempty"`
 }
@@ -150,6 +159,17 @@ type reading struct {
 func send(conn net.Conn, body map[string]any) error {
 	body["jsonrpc"] = "2.0"
 	wire, err := json.Marshal(body)
+	if result, ok := body["result"].(reading); ok && result.Plan != nil && len(wire) > protocol.MaxBody {
+		result.Plan = result.Plan.Compact()
+		body["result"] = result
+		wire, err = json.Marshal(body)
+		if len(wire) > protocol.MaxBody {
+			result.Plan = nil
+			result.Omission = "size"
+			body["result"] = result
+			wire, err = json.Marshal(body)
+		}
+	}
 	if err != nil {
 		return err
 	}

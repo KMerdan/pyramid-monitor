@@ -3,7 +3,6 @@ package pyramid
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"path/filepath"
 )
 
@@ -56,16 +55,14 @@ func (s *rawProgress) validated(gates []Gate, omitted map[string]*uint64) *Progr
 	return &Progress{Primary: *s.Primary, Executable: *s.Executable, Implemented: *s.Implemented, Verified: *s.Verified, Gates: *s.Gates, Passed: *s.Passed}
 }
 
-// Only the presence of criteria is projected. The runtime owns acceptance,
-// evidence policy and gate decisions. Never interpret prose as verification.
+// Counts are authoritative even when the optional panel cannot be built.
 func (r *Reader) criteria(view *Snapshot) error {
 	var plan struct {
 		ID       string `json:"plan_id"`
 		Revision int
-		Nodes    []struct {
-			Selection, Kind string
-			Criteria        []json.RawMessage `json:"acceptance_criteria"`
-		}
+		Title    string
+		Nodes    []displayNode
+		Edges    []displayEdge
 	}
 	if err := readJSON(filepath.Join(r.config.Root, ".pyramid", "plan.json"), maxFile, &plan); err != nil {
 		return err
@@ -91,5 +88,10 @@ func (r *Reader) criteria(view *Snapshot) error {
 		return ErrChanged
 	}
 	view.Progress.WithCriteria = declared
+	if r.config.Panel {
+		var err error
+		view.Panel, err = r.projectPanel(view, plan.Title, plan.Nodes, plan.Edges)
+		return err
+	}
 	return nil
 }

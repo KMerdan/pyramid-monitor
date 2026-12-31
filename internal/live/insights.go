@@ -1,10 +1,10 @@
 package live
 
 import (
-	"crypto/sha256"
-	"fmt"
+	"github.com/KMerdan/pyramid-monitor/protocol/plan"
+
 	"maps"
-	"regexp"
+
 	"slices"
 	"strconv"
 	"strings"
@@ -17,16 +17,7 @@ import (
 	"github.com/KMerdan/pyramid-monitor/protocol/insights"
 )
 
-// Publish conventional numbered plan and task references only. Never
-// forward arbitrary labels, prompts, actor names, checkpoints or Git paths.
-var numbered = regexp.MustCompile("^(PLAN|OUTCOME|TASK|RESEARCH|GATE)-[0-9]{1,10}$")
-
-func alias(scope, id string) string {
-	if id == "" || numbered.MatchString(id) {
-		return id
-	}
-	return fmt.Sprintf("REF-%X", sha256.Sum256([]byte(scope+"\x00"+id)))[:14]
-}
+func alias(scope, id string) string { return plan.Reference(scope, id) }
 func known(v uint64) service.Metric { return service.Metric{State: "known", Value: &v} }
 func missing(reason string) service.Metric {
 	return service.Metric{State: "unavailable", Reason: reason}
@@ -172,6 +163,11 @@ func describe(d *insights.Details, m map[string]service.Metric, p pyramid.Snapsh
 				d.Action = "resume"
 			}
 		}
+	}
+	if t := p.Tests; t != nil {
+		m["qa_passed"] = known(t.Passed)
+		m["qa_failed"] = known(t.Failed)
+		m["qa_skipped"] = known(t.Skipped)
 	}
 	d.Gate = "unavailable"
 	switch q.CoverageGate {

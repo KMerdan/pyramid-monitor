@@ -88,6 +88,7 @@ func (s *testSource) Subscribe(ctx context.Context, r *store.Registration, after
 }
 
 type fixture struct {
+	provider  Source
 	home, dir string
 	registry  *store.Store
 	a, b      *store.Registration
@@ -150,7 +151,10 @@ func eventually(t *testing.T, condition func() bool) {
 func (f *fixture) start(t *testing.T, regs ...*store.Registration) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
-	f.srv = New(f.home, f.registry, f.src)
+	if f.provider == nil {
+		f.provider = f.src
+	}
+	f.srv = New(f.home, f.registry, f.provider)
 	if f.every > 0 {
 		f.srv.every = f.every
 	}

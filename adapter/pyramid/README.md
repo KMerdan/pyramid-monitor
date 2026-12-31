@@ -351,3 +351,24 @@ from a waiting dependency using the separate `holds` list. Only its
 node references and the native `outcome` reference are projected.
 A missing list leaves this distinction unknown. Ignore free-form reasons
 and never treat a downstream lock alone as a request to interrupt work.
+
+### Local sidebar projection
+
+The live source sets `Config.Panel` to build a display-only directory during
+the normal publication read. It reuses the plan, progress and event inputs
+and selects node states from the matching state file. Only explicit local
+requests receive display fields. These fields can include private plan
+text and declared relative write scopes. The adapter never opens those
+scopes. It keeps native IDs, ownership, run IDs and checkpoint keys out
+of the projection.
+
+A click can run one bounded, read-only inspection of task evidence, a
+formal pause, the blocked queue or the parallel frontier. Ordinary refreshes
+run none of these extra queries. The adapter checks the publication before
+and after inspection. The live service checks the cursor and registration.
+A saved step is historical guidance and does not authorize a resume.
+
+Test counters come from an already committed coverage report only when
+Core's current reference and reason match its canonical content. An
+unmatched report leaves the counters unavailable. The adapter never
+collects coverage or executes the advertised tests.

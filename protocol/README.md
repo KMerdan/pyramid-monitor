@@ -211,3 +211,32 @@ to the same scope and cursor as the metrics.
   the start of the runtime's own evidence reference and only set together with
   a completed measurement. `tracing_bp`, `qa_passed`, `qa_failed` and
   `qa_skipped` are reserved. No current source supplies them.
+
+### Local plan navigation
+
+A v1.1 client can request `details: true` in `monitor.snapshot` after the
+server advertises both `insights` and `plan_details`. Without that request
+the response stays unchanged. Only a current, authorized snapshot can
+carry `result.plan`. It is distinct from `result.insights.plan`, the
+short display reference. Store neither display data nor inspection replies
+in the observation log, notifications or report exports.
+
+The local directory includes readable titles, criteria, evidence descriptions,
+relative write declarations, primary-node dependencies, node states and up to
+512 recent events in publication order. References use worktree-scoped aliases.
+Plan text is private and untrusted. Render it as text and never interpret
+it as a command. A partial proof list can give visible counts but cannot
+establish completeness. If a directory would overflow the frame, `counts`
+retains criterion and evidence totals in order. A selection retrieves the
+definition separately. `plan_omitted` explains when even the directory
+does not fit or the runtime cannot supply it.
+
+When `inspect` is advertised, `monitor.inspect` accepts the same
+`worktree_id`, the current cursor in `after` and a `selection` of
+`node:<reference>`, `handoff:<reference>`, `frontier` or `locked`.
+Only the authorized worktree can resolve the reference. The response
+echoes the selection and cursor. A node inspection reports the action
+and count of audited runs by zero-based evidence index. A handoff can
+supply the formal next step as reference text. Frontier and blocked
+lookups return known reason codes and links. Discard late replies on
+navigation, publication change, access loss or workspace replacement.

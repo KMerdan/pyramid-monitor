@@ -75,6 +75,7 @@ type observation struct {
 		Max    int `json:"max_agents"`
 		Groups []struct {
 			IDs    []string `json:"task_ids"`
+			Join   string   `json:"join_gate"`
 			Agents int      `json:"recommended_subagents"`
 		}
 		Serial []string
@@ -167,15 +168,18 @@ func (d observation) view(c Context, activity bool) (Snapshot, error) {
 	// nothing was checked, not that nothing is missing.
 	if d.Offers.Proofs && s.Mode == "candidate-bound" {
 		view.Proofs = &Proofs{}
-		seen := map[string]bool{}
+		view.proofRows = make(map[string]string)
 		for _, row := range e.Proofs {
 			count := map[string]*uint64{"current": &view.Proofs.Current, "stale": &view.Proofs.Stale, "missing": &view.Proofs.Missing}[row.Freshness]
-			if count == nil || seen[row.Node] || !key.MatchString(row.Node) {
+			if count == nil || view.proofRows[row.Node] != "" || !key.MatchString(row.Node) {
 				return Snapshot{}, ErrInvalid
 			}
-			seen[row.Node] = true
+			view.proofRows[row.Node] = row.Freshness
 			*count++
 		}
+	}
+	if view.Coverage != nil && e.Coverage.Current.Evidence != nil && evidenceRef.MatchString(*e.Coverage.Current.Evidence) {
+		view.testRef = *e.Coverage.Current.Evidence
 	}
 	if a := d.Activity; activity {
 		if view.Activity = (&Activity{Status: "unsupported"}); d.Offers.Activity {
@@ -226,6 +230,9 @@ func (d observation) view(c Context, activity bool) (Snapshot, error) {
 		// group lost members on its way and must not be recommended.
 		if g.Agents != len(g.IDs)-1 {
 			return Snapshot{}, ErrInvalid
+		}
+		if len(groups) == 0 {
+			view.joinGate = g.Join
 		}
 		groups = append(groups, g.IDs)
 	}

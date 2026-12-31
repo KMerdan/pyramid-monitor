@@ -9,6 +9,7 @@ import (
 
 	"github.com/KMerdan/pyramid-monitor/internal/store"
 	"github.com/KMerdan/pyramid-monitor/protocol/insights"
+	"github.com/KMerdan/pyramid-monitor/protocol/plan"
 )
 
 // Source returns immutable snapshots from an already approved registration.
@@ -24,6 +25,11 @@ type Source interface {
 // Reporter is optional. The service only advertises it when implemented.
 type Reporter interface {
 	Report(context.Context, *store.Registration, time.Time, Window) (Snapshot, error)
+}
+
+// Inspector accepts a selection in this worktree and publication only.
+type Inspector interface {
+	Inspect(context.Context, *store.Registration, string, string) (plan.Inspection, error)
 }
 
 type Window struct {
@@ -58,6 +64,8 @@ func (w Window) Bounds() (time.Time, time.Time, bool) {
 const RecoveryRequired = "core.recovery_required"
 
 type Snapshot struct {
+	// A transport must negotiate display fields. Never serialize implicitly.
+	Panel      *plan.Details     `json:"-"`
 	Insights   *insights.Details `json:"insights,omitempty"`
 	Cursor     string            `json:"cursor"`
 	AsOf       time.Time         `json:"as_of"`

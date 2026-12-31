@@ -23,6 +23,7 @@
           "properties": {"id": {"$ref": "#/$defs/key"}},
           "oneOf": [
             {"properties": {"method": {"const": "monitor.hello"}, "params": {"$ref": "#/$defs/hello"}}},
+            {"properties": {"method": {"const": "monitor.inspect"}, "params": {"$ref": "#/$defs/inspect"}}},
             {"properties": {"method": {"const": "monitor.snapshot"}, "params": {"$ref": "#/$defs/scope"}}},
             {"properties": {"method": {"const": "monitor.subscribe"}, "params": {"$ref": "#/$defs/subscribe"}}},
             {"properties": {"method": {"const": "monitor.unsubscribe"}, "params": {"$ref": "#/$defs/subscription"}}},
@@ -64,11 +65,137 @@
         "minor": {"type": "integer", "minimum": 0, "maximum": 65535}
       }
     },
+    "inspect": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["worktree_id", "after", "selection"],
+      "properties": {
+        "worktree_id": {"$ref": "#/$defs/key"},
+        "after": {"$ref": "#/$defs/key"},
+        "selection": {"$ref": "#/$defs/key"}
+      }
+    },
+    "planNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "kind", "execution", "verification"],
+      "properties": {
+        "id": {"$ref": "#/$defs/key"},
+        "title": {"type": "string", "minLength": 1, "maxLength": 2048},
+        "kind": {"$ref": "#/$defs/key"},
+        "execution": {"enum": ["planned", "working", "paused", "implemented", "needs-rework", "superseded"]},
+        "verification": {"enum": ["unverified", "pending", "passed", "failed"]},
+        "health": {"enum": ["blocked", "at-risk"]},
+        "proof": {"enum": ["current", "missing", "stale"]},
+        "blocked": {"type": "boolean"},
+        "requires": {"type": "array", "items": {"$ref": "#/$defs/key"}},
+        "counts": {
+          "type": "array",
+          "items": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "requirements": {"type": "array", "items": {"$ref": "#/$defs/key"}},
+        "criteria": {"type": "array", "items": {"type": "string", "minLength": 1, "maxLength": 2048}},
+        "evidence": {"type": "array", "items": {"type": "string", "minLength": 1, "maxLength": 2048}},
+        "scopes": {"type": "array", "items": {"type": "string", "minLength": 1, "maxLength": 2048}},
+        "pause": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["mode"],
+          "properties": {"mode": {"enum": ["hold", "handoff"]}, "deadline": {"$ref": "#/$defs/instant"}}
+        }
+      }
+    },
+    "plan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "nodes"],
+      "properties": {
+        "title": {"type": "string", "minLength": 1, "maxLength": 2048},
+        "nodes": {"type": "array", "items": {"$ref": "#/$defs/planNode"}, "minItems": 1, "maxItems": 3000},
+        "groups": {"type": "array", "items": {"type": "array", "items": {"$ref": "#/$defs/key"}}},
+        "serial": {"type": "array", "items": {"$ref": "#/$defs/key"}},
+        "conflicts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["tasks", "reasons"],
+            "properties": {
+              "tasks": {"type": "array", "items": {"$ref": "#/$defs/key"}},
+              "reasons": {"type": "array", "items": {"$ref": "#/$defs/key"}}
+            }
+          }
+        },
+        "gate": {"$ref": "#/$defs/key"},
+        "outcome": {"$ref": "#/$defs/key"},
+        "events": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type", "at"],
+            "properties": {
+              "type": {"$ref": "#/$defs/key"},
+              "at": {"$ref": "#/$defs/instant"},
+              "node": {"$ref": "#/$defs/key"}
+            }
+          },
+          "maxItems": 512
+        },
+        "omitted": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+        "moreProofs": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+        "coverage": {"enum": ["off", "unspecified", "required"]}
+      }
+    },
+    "inspection": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "step": {"type": "string", "minLength": 1, "maxLength": 2048},
+        "definition": {"$ref": "#/$defs/planNode"},
+        "conflicts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["tasks", "reasons"],
+            "properties": {
+              "tasks": {"type": "array", "items": {"$ref": "#/$defs/key"}},
+              "reasons": {"type": "array", "items": {"$ref": "#/$defs/key"}}
+            }
+          }
+        },
+        "links": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "values"],
+            "properties": {"id": {"$ref": "#/$defs/key"}, "values": {"type": "array", "items": {"$ref": "#/$defs/key"}}}
+          }
+        },
+        "proofs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["index", "action", "audited"],
+            "properties": {
+              "index": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+              "action": {"enum": ["reuse", "blocked", "collect", "unknown", "refresh"]},
+              "audited": {"type": "integer", "minimum": 0, "maximum": 9007199254740991}
+            }
+          }
+        }
+      }
+    },
     "scope": {
       "type": "object",
       "additionalProperties": false,
       "required": ["worktree_id"],
-      "properties": {"worktree_id": {"$ref": "#/$defs/key"}}
+      "properties": {"worktree_id": {"$ref": "#/$defs/key"}, "details": {"const": true}}
     },
     "subscribe": {
       "type": "object",
@@ -272,7 +399,7 @@
       "additionalProperties": false,
       "required": ["kind"],
       "properties": {
-        "kind": {"enum": ["hello", "snapshot", "subscribed", "unsubscribed", "report"]},
+        "kind": {"enum": ["hello", "snapshot", "subscribed", "unsubscribed", "report", "inspection"]},
         "major": {"const": 1},
         "minor": {"type": "integer", "minimum": 0, "maximum": 65535},
         "capabilities": {"type": "array", "items": {"$ref": "#/$defs/key"}, "uniqueItems": true, "maxItems": 64},
@@ -289,6 +416,10 @@
           "propertyNames": {"$ref": "#/$defs/key"},
           "additionalProperties": {"$ref": "#/$defs/metric"}
         },
+        "plan": {"$ref": "#/$defs/plan"},
+        "plan_omitted": {"enum": ["unavailable", "size"]},
+        "selection": {"$ref": "#/$defs/key"},
+        "view": {"$ref": "#/$defs/inspection"},
         "insights": {"$ref": "#/$defs/insights"},
         "extensions": {
           "type": "object", "maxProperties": 16,
@@ -312,13 +443,19 @@
           "required": ["worktree_id", "subscription_id"]
         },
         {
+          "properties": {"kind": {"const": "inspection"}},
+          "propertyNames": {"enum": ["kind", "worktree_id", "cursor", "selection", "view"]},
+          "required": ["worktree_id", "cursor", "selection", "view"]
+        },
+        {
           "properties": {"kind": {"enum": ["snapshot", "report"]}},
-          "propertyNames": {"enum": ["kind", "worktree_id", "cursor", "as_of", "freshness", "metrics", "window", "extensions", "insights"]},
+          "dependentRequired": {"plan": ["insights"], "plan_omitted": ["insights"]},
+          "propertyNames": {"enum": ["kind", "worktree_id", "cursor", "as_of", "freshness", "metrics", "window", "extensions", "insights", "plan", "plan_omitted"]},
           "required": ["worktree_id", "cursor", "as_of", "freshness", "metrics"],
           "if": {"properties": {"kind": {"const": "report"}}},
           "then": {"required": ["window"], "not": {"required": ["insights"]}},
           "else": {
-            "not": {"required": ["window"]},
+            "not": {"anyOf": [{"required": ["window"]}, {"required": ["plan", "plan_omitted"]}]},
             "if": {"required": ["insights"]},
             "then": {"properties": {"freshness": {"const": "current"}}}
           }

@@ -194,6 +194,32 @@ class Contracts(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValidationError):
                 RPC.validate(snapshot)
 
+    def test_private_plan_is_explicit_and_current_only(self):
+        scope = {"worktree_id": "scope", "details": True}
+        request = dict(jsonrpc="2.0", id="s", method="monitor.snapshot", params=scope)
+        RPC.validate(request)
+        for bad in (dict(scope, details=False), dict(scope, path="x"), dict(scope, after="old")):
+            self.assertFalse(RPC.is_valid(dict(request, params=bad)))
+        RPC.validate(dict(request, method="monitor.inspect",
+                          params=dict(worktree_id="scope", after="c", selection="node:TASK-1")))
+        node = dict(id="TASK-1", kind="implementation", title="Review <label>",
+                    execution="planned", verification="unverified")
+        plan = dict(title="Local display", nodes=[node])
+        result = dict(kind="snapshot", worktree_id="scope", cursor="c", freshness="current",
+                      as_of="2026-01-01T00:00:00Z", insights={"plan": "PLAN-1"}, plan=plan,
+                      metrics={"implemented": {"state": "known", "value": 0}})
+        def validate(body):
+            return RPC.is_valid(dict(jsonrpc="2.0", id="s", result=body))
+        self.assertTrue(validate(result))
+        for bad in (dict(result, freshness="stale"), dict(result, plan_omitted="size"),
+                    dict(result, plan=dict(plan, nodes=[dict(node, owner="redacted")])),
+                    dict(result, kind="report", window=dict(start="2026-01-01", end="2026-01-08", time_zone="UTC"))):
+            self.assertFalse(validate(bad))
+        row = dict(kind="inspection", worktree_id="scope", cursor="c", selection="node:TASK-1",
+                   view=dict(definition=node, proofs=[dict(index=0, action="reuse", audited=1)]))
+        self.assertTrue(validate(row))
+        self.assertFalse(validate(dict(row, view=dict(row["view"], audit_guard="private"))))
+
     def test_unfinished_change(self):
         frames = list(map(decode, rows("interrupted")))
         before, kept, after = (frames[i]["result"] for i in (3, 8, 11))

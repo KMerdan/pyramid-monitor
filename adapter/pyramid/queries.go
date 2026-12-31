@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/KMerdan/pyramid-monitor/engine/usage"
+	"github.com/KMerdan/pyramid-monitor/protocol/plan"
 )
 
 // Context is one committed Pyramid publication, in protocol v1 spelling.
@@ -19,6 +20,16 @@ type Context struct {
 // Readiness comes from this poll's native queries. RecordedGates retains
 // historical decisions, including passes that no longer imply readiness.
 type Snapshot struct {
+	testRef          string
+	Tests            *TestCounts   `json:"-"`
+	Panel            *plan.Details `json:"-"`
+	proofRows        map[string]string
+	names            map[string]string
+	reader           *Reader
+	published        publication
+	proofIDs         map[string][]string
+	joinGate         string
+	handoffs         map[string]string
 	Usage            []usage.Evidence `json:"-"`
 	WorktreeID       string
 	Progress         *Progress

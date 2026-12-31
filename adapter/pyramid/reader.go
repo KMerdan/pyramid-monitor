@@ -19,6 +19,7 @@ import (
 // requests stay unknown.
 type Config struct {
 	CollectUsage  bool
+	Panel         bool
 	WorktreeID    string
 	Root          string
 	Python        string
@@ -185,6 +186,12 @@ func (r *Reader) refresh(ctx context.Context, observedAt time.Time, earlier Snap
 				return Snapshot{}, err
 			}
 		}
+	}
+	view.Tests = view.currentTests()
+	if view.Panel != nil {
+		view.completePanel()
+		view.reader = r
+		view.published = start
 	}
 	if err := check(); err != nil {
 		return Snapshot{}, err
