@@ -147,8 +147,25 @@ func (p *twofold) compare(step, want string) Snapshot {
 	if _, certain := once.Total("holds", len(once.Current.Holds)); certain && len(once.Current.Holds) != len(older.Current.Holds) {
 		t.Fatal(step, "hid a hold")
 	}
+	// Only the atomic reply identifies the nodes missing proofs. Neither
+	// fixture submits evidence, even when its coverage command passes.
+	if older.Proofs != nil || older.proofRows != nil {
+		t.Fatal(step, "inferred proofs from separate queries")
+	}
+	if once.VerificationMode == "candidate-bound" {
+		missing := map[string]string{
+			"INTENT-001": "missing", "OUTCOME-010": "missing", "RESEARCH-101": "missing",
+			"CONTRACT-102": "missing", "TASK-201": "missing", "GATE-290": "missing",
+		}
+		if !reflect.DeepEqual(once.proofRows, missing) || once.Proofs == nil || *once.Proofs != (Proofs{Missing: 6}) {
+			t.Fatal(step, "incorrect proof rows or totals")
+		}
+	} else if once.Proofs != nil || once.proofRows != nil {
+		t.Fatal(step, "inferred proofs for an unbound plan")
+	}
 	shared := func(s Snapshot) Snapshot {
 		s.Atomic, s.Omitted, s.Proofs, s.Activity, s.refused = false, nil, nil, nil, build{}
+		s.proofRows = nil
 		s.Current.Holds, s.Current.Conflicts = nil, nil
 		return s
 	}

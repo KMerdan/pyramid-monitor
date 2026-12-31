@@ -113,3 +113,47 @@ func TestOnlyCurrentCoverageReportSuppliesTestCounts(t *testing.T) {
 		t.Fatal("reused older report")
 	}
 }
+
+func TestFallbackCoverageTestCounts(t *testing.T) {
+	cfg := disposable(t)
+	cfg.Panel = true
+	log := synthetic53s(t, cfg)
+	write(t, filepath.Join(cfg.Root, ".pyramid/events/ev3.json"), `{
+ "schema":"pyramid-event-v1","id":"ev3","type":"coverage.collected","at":"2026-12-23T00:00:00Z",
+ "plan_id":"PLAN-001","plan_revision":2,"graph_version":3,"context_id":"CTX-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+ "payload":{"coverage_evidence":{"schema":"pyramid-coverage-v1","reason":"tests_failed","tests":{"skipped":1,"failed":2,"passed":17}}}}`)
+	const ref = "sha256:81ec9e9fd76cdb05950d7d35efd53f482d01d733033b0148b138740a47b4a570"
+	for _, tc := range []struct {
+		reason, ref string
+		want        bool
+	}{
+		{"tests_failed", ref, true},
+		{"stale", ref, false},
+		{"tests_failed", "sha256:" + strings.Repeat("0", 64), false},
+	} {
+		log.respond = func(name string) string {
+			switch name {
+			case atomic:
+				return exit2 + `{"schema":"pyramid-snapshot-v1","state":"unsupported","reason":"size","capabilities":{"snapshot":true}}`
+			case "inspect --status --full":
+				coverage := fmt.Sprintf(`"line_coverage":{"schema":"pyramid-coverage-status-v1","applicability":"required",
+ "scope":"project","minimum":90,"current":{"valid":false,"reason":%q,"evidence_ref":%q},"historical":{}},`, tc.reason, tc.ref)
+				return strings.Replace(replay(name), "{", "{"+coverage, 1)
+			}
+			return replay(name)
+		}
+		view, err := log.reader().Read(t.Context(), fixedClock)
+		must(t, err)
+		if view.Atomic || view.Coverage == nil || view.Coverage.Reason != tc.reason {
+			t.Fatal("lost the separate status reply")
+		}
+		reports := view.TestReports(fixedClock)
+		if tc.want {
+			if view.Tests == nil || *view.Tests != (TestCounts{17, 2, 1}) || len(reports) != 1 {
+				t.Fatal("lost matching test counts after snapshot refusal")
+			}
+		} else if view.Tests != nil || len(reports) != 0 {
+			t.Fatal("reused stale or mismatched counts")
+		}
+	}
+}

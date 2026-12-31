@@ -185,7 +185,7 @@ func (d observation) view(c Context, activity bool) (Snapshot, error) {
 			view.Omitted[name] = n
 		}
 	}
-	if view.Coverage, err = e.Coverage.value(); err != nil {
+	if err := view.setCoverage(e.Coverage); err != nil {
 		return Snapshot{}, err
 	}
 	// An older plan binds no evidence to its sources. Its empty list says that
@@ -201,9 +201,6 @@ func (d observation) view(c Context, activity bool) (Snapshot, error) {
 			view.proofRows[row.Node] = row.Freshness
 			*count++
 		}
-	}
-	if view.Coverage != nil && e.Coverage.Current.Evidence != nil && evidenceRef.MatchString(*e.Coverage.Current.Evidence) {
-		view.testRef = *e.Coverage.Current.Evidence
 	}
 	if a := d.Activity; activity {
 		if view.Activity = (&Activity{Status: "unsupported"}); d.Offers.Activity {
@@ -285,6 +282,20 @@ type lineCoverage struct {
 }
 
 var evidenceRef = regexp.MustCompile("^sha256:[a-f0-9]{64}$")
+
+// Both query paths can identify a test report even when no line counts
+// apply. testEvent also checks the latest committed record and its reason.
+func (v *Snapshot) setCoverage(lines *lineCoverage) error {
+	coverage, err := lines.value()
+	if err != nil {
+		return err
+	}
+	v.Coverage, v.testRef = coverage, ""
+	if coverage != nil && lines.Current.Evidence != nil && evidenceRef.MatchString(*lines.Current.Evidence) {
+		v.testRef = *lines.Current.Evidence
+	}
+	return nil
+}
 
 // value never turns a missing or unknown answer into a pass or an opt-out. A
 // reply that contradicts itself is refused as a whole.

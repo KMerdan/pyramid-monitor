@@ -225,7 +225,7 @@ func project(c Context, query queryFunc) (Snapshot, error) {
 	}
 	current := &view.Current
 	if s.Coverage != nil && s.Coverage.Schema == "pyramid-coverage-status-v1" {
-		if view.Coverage, err = s.Coverage.value(); err != nil {
+		if err := view.setCoverage(s.Coverage); err != nil {
 			return Snapshot{}, err
 		}
 	}
