@@ -142,12 +142,17 @@ func (h *Binding[T]) probe(ctx context.Context) (revision, sight, error) {
 			continue
 		}
 		f.budget = min(maxTargets, len(f.targets)+tree.watches)
+		publication := tree.stamp == &v.publication
 		f.note = func(path string, st *unix.Stat_t) {
-			if tree.noted {
+			if publication && pyramid.ResourceParent(meta, path) && st.Mode&unix.S_IFMT == unix.S_IFDIR {
+				// Retain the permission-loss check without treating a registry
+				// rename in this directory as a change to the current plan.
+				saw.places.add(path, st)
+			} else if tree.noted {
 				saw.trees.add(path, st)
 			}
 		}
-		err := f.scan(tree.path, tree.stamp, tree.limit, tree.skip)
+		err := f.scan(tree.path, tree.stamp, tree.limit, tree.skip, publication)
 		if errors.Is(err, os.ErrPermission) && tree.path != in.MeterDir {
 			err = store.ErrAccess // to the project or this plan's checkpoints
 		}
@@ -169,7 +174,7 @@ func (h *Binding[T]) probe(ctx context.Context) (revision, sight, error) {
 				err = f.candidates(root, paths, &v.source)
 			}
 		} else {
-			err = f.scan(root, &v.source, 100000, []string{".git", ".pyramid"})
+			err = f.scan(root, &v.source, 100000, []string{".git", ".pyramid"}, false)
 		}
 		if errors.Is(err, os.ErrPermission) {
 			err = store.ErrAccess
@@ -276,7 +281,7 @@ func (f *inventory) candidate(parent int, dir, rel string, depth int, st *unix.S
 // Fingerprint names and stat metadata, including ctime so an in-place edit
 // with a restored mtime still invalidates. Never open the source files or
 // follow a symlink while walking the tree.
-func (f *inventory) scan(path string, stamp *[32]byte, remaining int, skip []string) error {
+func (f *inventory) scan(path string, stamp *[32]byte, remaining int, skip []string, publication bool) error {
 	var root unix.Stat_t
 	if err := unix.Lstat(path, &root); os.IsNotExist(err) {
 		return nil // missing is a distinct stamp, including before first use
@@ -290,6 +295,7 @@ func (f *inventory) scan(path string, stamp *[32]byte, remaining int, skip []str
 	} else if err != nil || path != canonical {
 		return store.ErrScope
 	}
+	meta := path
 	h := sha256.New()
 	var walk func(int, string, string, *unix.Stat_t, int) error
 	walk = func(parent int, name, path string, st *unix.Stat_t, depth int) error {
@@ -299,7 +305,11 @@ func (f *inventory) scan(path string, stamp *[32]byte, remaining int, skip []str
 		if depth > 64 {
 			return pyramid.ErrLimit
 		}
-		fmt.Fprintf(h, "%d %q %d %d %d %d %d %d\n", depth, name, st.Dev, st.Ino, st.Mode, st.Size, st.Ctim.Sec, st.Ctim.Nsec)
+		if publication && st.Mode&unix.S_IFMT == unix.S_IFDIR && pyramid.ResourceParent(meta, path) {
+			fmt.Fprintf(h, "%d %q %d %d %d\n", depth, name, st.Dev, st.Ino, st.Mode)
+		} else {
+			fmt.Fprintf(h, "%d %q %d %d %d %d %d %d\n", depth, name, st.Dev, st.Ino, st.Mode, st.Size, st.Ctim.Sec, st.Ctim.Nsec)
+		}
 		f.add(path, st)
 		f.note(path, st)
 		if st.Mode&unix.S_IFMT != unix.S_IFDIR {
@@ -325,10 +335,18 @@ func (f *inventory) scan(path string, stamp *[32]byte, remaining int, skip []str
 				continue
 			}
 			var next unix.Stat_t
+			full := filepath.Join(path, child)
+			resource := publication && depth < 2 && pyramid.ResourceRecord(meta, full)
 			if err := unix.Fstatat(fd, child, &next, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+				if resource && os.IsNotExist(err) {
+					continue
+				}
 				return err
 			}
-			if err := walk(fd, child, filepath.Join(path, child), &next, depth+1); err != nil {
+			if resource && next.Mode&unix.S_IFMT == unix.S_IFREG && next.Nlink == 1 {
+				continue
+			}
+			if err := walk(fd, child, full, &next, depth+1); err != nil {
 				return err
 			}
 		}

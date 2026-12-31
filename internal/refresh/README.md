@@ -113,6 +113,13 @@ plan-scoped checkpoints, the meter and model requests have separate checks.
 Meter and history bindings without a native reader skip the source, metadata,
 event and checkpoint inventories.
 
+Core publishes resource claims independently of a task change. Replacing
+`resource-claims.json`, `local-v1/resources.json` or `local-v1/resources.commit.json`
+under `.pyramid` does not invalidate a reading. The reader and the refresh
+queue ignore their write temporaries in `local-v1` as well. The parent
+directories still have identity and access checks. Other files, including
+`local-v1/switch.json`, still count.
+
 In a Git checkout, use `git status` for tracked changes and `git ls-files`
 for untracked files under standard ignore rules. Skip untracked dependency,
 virtual environment, Python cache and Rust target directories listed in
