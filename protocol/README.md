@@ -221,6 +221,21 @@ carry `result.plan`. It is distinct from `result.insights.plan`, the
 short display reference. Store neither display data nor inspection replies
 in the observation log, notifications or report exports.
 
+A client can request `measurements: true` with `details: true` when the
+server also advertises `measurements`. This adds only `plan.measurements` to
+a current snapshot. Its `runs` list contains up to 32 independent report
+summaries for the current plan context, revision, graph version and Git commit, most
+recent first. Each run has one retained attempt and may give test counts,
+line coverage or both. Show the report time and scope. A Git commit does
+not identify uncommitted edits. The samples identify at most 20 uncovered
+lines per report. A changed-line report also identifies its Git base.
+
+`history` has up to 128 task-local test rounds extracted from referenced
+proof logs. Their sequence is local to the task. `partial` flags incomplete
+history. `issue` indicates stale or invalid input or a frame size limit.
+Do not total retries, infer a current verdict, or modify the gate using
+either source. These fields share the directory's privacy restrictions.
+
 The local directory includes readable titles, criteria, evidence descriptions,
 relative write declarations, primary-node dependencies, node states and up to
 512 recent events in publication order. References use worktree-scoped aliases.

@@ -21,17 +21,18 @@ func Reference(scope, id string) string {
 }
 
 type Details struct {
-	Title      string     `json:"title"`
-	Nodes      []Node     `json:"nodes"`
-	Groups     [][]string `json:"groups,omitempty"`
-	Serial     []string   `json:"serial,omitempty"`
-	Conflicts  []Conflict `json:"conflicts,omitempty"`
-	Gate       string     `json:"gate,omitempty"`
-	Outcome    string     `json:"outcome,omitempty"`
-	Events     []Event    `json:"events,omitempty"`
-	Omitted    int        `json:"omitted,omitempty"`
-	MoreProofs *uint64    `json:"moreProofs,omitempty"`
-	Coverage   string     `json:"coverage,omitempty"`
+	Measurements *Measurements `json:"measurements,omitempty"`
+	Title        string        `json:"title"`
+	Nodes        []Node        `json:"nodes"`
+	Groups       [][]string    `json:"groups,omitempty"`
+	Serial       []string      `json:"serial,omitempty"`
+	Conflicts    []Conflict    `json:"conflicts,omitempty"`
+	Gate         string        `json:"gate,omitempty"`
+	Outcome      string        `json:"outcome,omitempty"`
+	Events       []Event       `json:"events,omitempty"`
+	Omitted      int           `json:"omitted,omitempty"`
+	MoreProofs   *uint64       `json:"moreProofs,omitempty"`
+	Coverage     string        `json:"coverage,omitempty"`
 }
 
 type Node struct {

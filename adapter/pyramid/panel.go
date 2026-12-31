@@ -57,9 +57,10 @@ func (r *Reader) projectPanel(v *Snapshot, title string, nodes []displayNode, ed
 		Graph   int    `json:"graph_version"`
 		Nodes   map[string]struct {
 			Execution, Verification, Health string
-			Mode                            string `json:"pause_mode"`
-			Deadline                        string `json:"resume_deadline"`
-			Handoff                         string `json:"active_handoff_id"`
+			Mode                            string          `json:"pause_mode"`
+			Deadline                        string          `json:"resume_deadline"`
+			Handoff                         string          `json:"active_handoff_id"`
+			LastResult                      json.RawMessage `json:"last_result"`
 		}
 	}
 	if err := readJSON(filepath.Join(r.config.Root, ".pyramid", "state.json"), maxFile, &state); err != nil {
@@ -166,6 +167,11 @@ func (r *Reader) projectPanel(v *Snapshot, title string, nodes []displayNode, ed
 	if i, ok := index[gate]; ok && d.Nodes[i].Kind == "audit" {
 		d.Gate = gate
 	}
+	history := newTestHistory(r.config.Root)
+	for _, n := range d.Nodes {
+		history.collect(v.WorktreeID, n.ID, state.Nodes[n.ID].LastResult)
+	}
+	v.TestHistory, v.TestHistoryPartial = history.rows()
 	return d, nil
 }
 

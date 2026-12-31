@@ -190,6 +190,9 @@ func (r *Reader) refresh(ctx context.Context, observedAt time.Time, earlier Snap
 	view.Tests = view.currentTests()
 	if view.Panel != nil {
 		view.completePanel()
+		if view.Panel != nil {
+			view.Measurements, view.MeasurementIssue = r.measurements(&view, observedAt)
+		}
 		view.reader = r
 		view.published = start
 	}

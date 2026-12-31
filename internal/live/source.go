@@ -256,6 +256,9 @@ func (s *source) Snapshot(ctx context.Context, r *store.Registration) (service.S
 		return service.Snapshot{}, err
 	}
 	out := service.Snapshot{Panel: snap.Value.native.Panel, Cursor: snap.Cursor, AsOf: snap.Value.observed, Freshness: "current", Metrics: snap.Value.metrics, Insights: snap.Value.insights}
+	if !snap.Stale {
+		out.Measurements = measurementDetails(snap.Value.native)
+	}
 	if snap.Stale {
 		out.Freshness = "stale"
 		out.Panel = nil

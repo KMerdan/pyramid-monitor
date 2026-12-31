@@ -107,11 +107,64 @@
         }
       }
     },
+    "measurements": {
+      "type": "object", "additionalProperties": false, "minProperties": 1,
+      "properties": {
+        "partial": {"const": true},
+        "issue": {"enum": ["invalid", "stale", "size"]},
+        "history": {
+          "type": "array", "minItems": 1, "maxItems": 128,
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["task", "round", "passed", "failed", "skipped"],
+            "properties": {
+              "task": {"$ref": "#/$defs/key"}, "round": {"type": "integer", "minimum": 1},
+              "passed": {"$ref": "#/$defs/count"}, "failed": {"$ref": "#/$defs/count"}, "skipped": {"$ref": "#/$defs/count"}
+            }
+          }
+        },
+        "runs": {
+          "type": "array", "minItems": 1, "maxItems": 32,
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["id", "attempt", "at"],
+            "anyOf": [{"required": ["tests"]}, {"required": ["coverage"]}],
+            "properties": {
+              "id": {"$ref": "#/$defs/key"}, "task": {"$ref": "#/$defs/key"},
+              "attempt": {"type": "integer", "minimum": 1, "maximum": 1000000},
+              "at": {"$ref": "#/$defs/instant"},
+              "tests": {
+                "type": "object", "additionalProperties": false,
+                "required": ["format", "passed", "failed", "skipped"],
+                "properties": {
+                  "format": {"enum": ["junit", "vitest"]},
+                  "passed": {"$ref": "#/$defs/count"}, "failed": {"$ref": "#/$defs/count"}, "skipped": {"$ref": "#/$defs/count"}
+                }
+              },
+              "coverage": {
+                "type": "object", "additionalProperties": false,
+                "required": ["scope", "covered", "total", "files"],
+                "if": {"properties": {"scope": {"const": "changed"}}},
+                "then": {"required": ["base"]}, "else": {"not": {"required": ["base"]}},
+                "properties": {
+                  "scope": {"enum": ["changed", "project"]},
+                  "files": {"type": "integer", "minimum": 1, "maximum": 2048},
+                  "base": {"type": "string", "pattern": "^[0-9a-f]{12}$"},
+                  "covered": {"$ref": "#/$defs/count"}, "total": {"$ref": "#/$defs/count"},
+                  "uncovered": {"type": "array", "maxItems": 20, "uniqueItems": true, "items": {"type": "string", "maxLength": 240, "pattern": "^[^:]+:[1-9][0-9]*$"}}
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "plan": {
       "type": "object",
       "additionalProperties": false,
       "required": ["title", "nodes"],
       "properties": {
+        "measurements": {"$ref": "#/$defs/measurements"},
         "title": {"type": "string", "minLength": 1, "maxLength": 2048},
         "nodes": {"type": "array", "items": {"$ref": "#/$defs/planNode"}, "minItems": 1, "maxItems": 3000},
         "groups": {"type": "array", "items": {"type": "array", "items": {"$ref": "#/$defs/key"}}},
@@ -195,7 +248,8 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["worktree_id"],
-      "properties": {"worktree_id": {"$ref": "#/$defs/key"}, "details": {"const": true}}
+      "properties": {"worktree_id": {"$ref": "#/$defs/key"}, "details": {"const": true}, "measurements": {"const": true}},
+      "dependentRequired": {"measurements": ["details"]}
     },
     "subscribe": {
       "type": "object",

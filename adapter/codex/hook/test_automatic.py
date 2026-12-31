@@ -51,14 +51,15 @@ class AutomaticTests(unittest.TestCase):
         self.store = (
             self.home / ".local/state/pyramid-monitor/codex" / observe.directory_key(self.account)
         )
+        self.pins = self.store.parent.parent / "hooks" / observe.directory_key(self.account)
         self.checkout = self.home / "workspace"
         self.checkout.mkdir()
         self.hooks = self.account / "hooks.json"
         self.env = {"HOME": str(self.home), "CODEX_HOME": str(self.account)}
 
-    def setup_command(self, action, success=True):
+    def setup_command(self, action, success=True, *, args=()):
         p = subprocess.run(
-            [sys.executable, "-I", SETUP, action],
+            [sys.executable, "-I", SETUP, action, *args],
             capture_output=True,
             env=self.env,
             check=False,
@@ -81,7 +82,8 @@ class AutomaticTests(unittest.TestCase):
         self.setup_command("enable")
         self.assertEqual(first, self.hooks.read_bytes())
         self.assertEqual(
-            self.setup_command("status"), b"registered (trust unknown, verify in /hooks)\n"
+            self.setup_command("status"),
+            b"registered (include-chats=off, observer=current, trust unknown, verify in /hooks)\n",
         )
         hooks = json.loads(first)["hooks"]
         self.assertEqual(hooks["SessionStart"], [other])
@@ -95,6 +97,173 @@ class AutomaticTests(unittest.TestCase):
         self.assertEqual(json.loads(self.hooks.read_bytes()), original)
         self.assertEqual(self.setup_command("status"), b"absent\n")
         self.assertEqual(trust.read_text(), "# original")
+
+    def test_enable_chats_upgrades_both_sources_and_downgrades_in_place(self):
+        shared = self.home / ".codex"
+        shared.mkdir()
+        source = shared / "hooks.json"
+        other = {"type": "command", "statusMessage": "Pyramid Monitor · Codex usage", "command": "other"}
+        original = {"hooks": {"PostModelRequest": [{"hooks": [other]}]}}
+        for path in (source, self.hooks):
+            path.write_text(json.dumps(original))
+        (self.account / ".orca-managed-home").touch()
+        self.env["ORCA_AGENT_SESSION_ID"] = "PRIVATE-SESSION"
+        status = ("--shared", "--worktree", self.checkout)
+        both = ("--shared", "--include-chats", "--worktree", self.checkout)
+        worker = event(self.checkout)
+        chat = dict(worker, transcript_path="/PRIVATE/DO-NOT-READ", turn_id="private-chat-turn")
+
+        def send(payload):
+            groups = json.loads(self.hooks.read_bytes())["hooks"]["PostModelRequest"]
+            self.assertEqual(len(groups), 2)
+            command = groups[1]["hooks"][0]["command"]
+            self.assertEqual(
+                subprocess.check_output(
+                    ["/bin/sh", "-c", command], input=json.dumps(payload).encode(), env=self.env, timeout=10
+                ),
+                b"",
+            )
+
+        self.setup_command("enable", False, args=("--shared", "--include-chats"))
+        self.assertIn(b"would add Monitor hook", self.setup_command("enable", args=(*both, "--dry-run")))
+        self.assertFalse(self.pins.exists())
+        self.assertEqual(source.read_text(), json.dumps(original))
+        self.assertEqual(self.hooks.read_text(), json.dumps(original))
+        self.setup_command("enable", args=("--shared",))
+        send(chat)
+        self.assertFalse(self.store.exists())
+        self.setup_command("enable", args=both)
+        first = source.read_bytes()
+        self.setup_command("enable", args=both)
+        self.assertEqual(first, source.read_bytes())
+        self.assertEqual(first, self.hooks.read_bytes())
+        initial = self.setup_command("status", args=status)
+        self.assertEqual(initial.count(b"include-chats=on (this worktree), observer=current"), 2)
+        self.assertNotIn(str(self.checkout).encode(), first)
+        self.assertIn(b"counter files (unverified) 0", initial)
+        self.assertFalse(self.store.exists())
+        for data in (chat, worker, chat, worker):
+            send(data)
+        files = list(self.store.glob("*/*.json"))
+        self.assertEqual(len(files), 2)
+        for path in files:
+            self.assertNotRegex(path.read_text(), "PRIVATE|private-chat|transcript|thread|turn|session|cwd")
+        reported = self.setup_command("status", args=status)
+        self.assertIn(b"counter files (unverified) 2", reported)
+        self.assertNotIn(str(self.home).encode(), reported)
+        self.assertNotIn(b"PRIVATE", reported)
+        other = self.checkout / "nested"
+        other.mkdir()
+        send(dict(chat, cwd=str(other)))
+        self.assertEqual(len(list(self.store.glob("*/*.json"))), 2)
+        send(dict(worker, cwd=str(other)))
+        report = self.setup_command("status", args=("--worktree", other))
+        self.assertIn(b"include-chats=on (other worktree)", report)
+        self.assertIn(b"counter files (unverified) 1", report)
+        self.setup_command("enable", args=("--shared",))
+        send(dict(chat, response_id="later"))
+        self.assertEqual(len(list(self.store.glob("*/*.json"))), 3)
+        self.assertEqual(self.setup_command("status", args=status).count(b"include-chats=off"), 2)
+        self.setup_command("enable", args=both)
+        self.setup_command("disable", False, args=both)
+        self.setup_command("disable", args=("--shared",))
+        for path in (source, self.hooks):
+            self.assertEqual(json.loads(path.read_bytes()), original)
+
+    def test_chats_preserve_root_counter_and_payload_checks(self):
+        chat = dict(event(self.checkout), transcript_path="/PRIVATE/NOT-OPENED")
+        self.assertIsNone(observe.parse_request(chat))
+        self.assertEqual(
+            observe.parse_request(chat, include_chats=True),
+            observe.parse_request(event(self.checkout)),
+        )
+        # Match the independent receipt fixture in adapter/pyramid/usage_test.go.
+        receipt = dict(chat, thread_id="private-thread", session_id="private-thread", turn_id="private-turn")
+        self.assertEqual(
+            observe.parse_request(receipt, include_chats=True)[0],
+            "ee94356b1be1b8795b14eee859644987380df3a503275d8580c9fff4c8f5aa0d",
+        )
+        for patch in (
+            {"transcript_path": True},
+            {"transcript_path": " "},
+            {"session_id": "parent"},
+            {"status": "failed"},
+            {"kind": "compaction"},
+            {"token_usage": None},
+            {"token_usage": dict(chat["token_usage"], total_tokens=999)},
+        ):
+            self.assertIsNone(observe.parse_request({**chat, **patch}, include_chats=True))
+        del chat["transcript_path"]
+        self.assertIsNone(observe.parse_request(chat, include_chats=True))
+
+    def test_status_does_not_follow_ledger_links_or_claim_an_observer_is_active(self):
+        self.setup_command("enable", args=("--include-chats", "--worktree", self.checkout))
+        script = next(self.pins.glob("observer-*.py"))
+        script.write_text("# changed")
+        self.assertIn(b"observer=changed", self.setup_command("status"))
+        script.unlink()
+        self.assertIn(b"observer=missing", self.setup_command("status"))
+        self.store.mkdir(parents=True)
+        (self.store / observe.directory_key(self.checkout)).symlink_to(self.checkout)
+        report = self.setup_command("status", args=("--worktree", self.checkout))
+        self.assertIn(b"counter files (unverified) unavailable", report)
+        self.assertIn(b"Orca session unavailable", report)
+        self.assertNotIn(str(self.home).encode(), report)
+
+    def test_upgrade_mirrored_legacy_hook_leaves_symlink_and_target_untouched(self):
+        shared = self.home / ".codex"
+        target = shared / "pyramid-monitor"
+        target.mkdir(parents=True)
+        other = target / "other"
+        other.write_text("preserve")
+        legacy = self.account / "pyramid-monitor"
+        legacy.symlink_to(target)
+        (self.account / ".orca-managed-home").touch()
+        self.setup_command("enable", args=("--shared",))
+        config = json.loads(self.hooks.read_text())
+        hook = config["hooks"]["PostModelRequest"][0]["hooks"][0]
+        old = next(self.pins.glob("observer-*.py"))
+        hook["command"] = hook["command"].replace(shlex.quote(str(old)), shlex.quote(str(legacy / old.name)))
+        for path in (self.hooks, shared / "hooks.json"):
+            path.write_text(json.dumps(config))
+        self.assertIn(b"observer=legacy-symlink", self.setup_command("status"))
+        options = ("--shared", "--include-chats", "--worktree", self.checkout)
+        preview = self.setup_command("enable", args=(*options, "--dry-run"))
+        self.assertEqual(preview.count(b"would replace Monitor hook"), 2)
+        self.assertEqual(json.loads(self.hooks.read_text()), config)
+        self.setup_command("enable", args=options)
+        self.assertIn(b"observer=current", self.setup_command("status"))
+        self.setup_command("disable", args=("--shared",))
+        self.assertEqual(json.loads(self.hooks.read_text()), {"hooks": {}})
+        self.assertTrue(legacy.is_symlink())
+        self.assertEqual(list(target.iterdir()), [other])
+        self.assertEqual(other.read_text(), "preserve")
+
+    def test_pinned_directory_cannot_redirect_to_another_location(self):
+        other = self.home / "untrusted"
+        other.mkdir()
+        self.pins.parent.parent.mkdir(parents=True)
+        self.pins.parent.symlink_to(other)
+        self.setup_command("enable", False)
+        self.setup_command("enable", False, args=("--dry-run",))
+        self.assertFalse(self.hooks.exists())
+        self.assertEqual(list(other.iterdir()), [])
+
+    def test_rebuilt_mirror_replaces_the_stale_setup_for_this_account(self):
+        shared = self.home / ".codex"
+        shared.mkdir()
+        self.setup_command("enable", args=("--shared",))
+        original = self.hooks.read_bytes()
+        self.account.rename(self.account.parent / "old")
+        self.account.mkdir()
+        self.hooks.write_bytes(original)
+        report = self.setup_command("status", args=("--shared",))
+        self.assertEqual(report.count(b"observer=stale-account"), 2)
+        self.setup_command("enable", args=("--shared",))
+        self.assertNotEqual(self.hooks.read_bytes(), original)
+        self.assertEqual(self.hooks.read_bytes(), (shared / "hooks.json").read_bytes())
+        self.assertEqual(len(json.loads(self.hooks.read_bytes())["hooks"]["PostModelRequest"]), 1)
+        self.assertIn(b"observer=current", self.setup_command("status"))
 
     def test_mirror_keeps_only_selected_account_active(self):
         default = self.home / ".codex"
@@ -126,7 +295,7 @@ class AutomaticTests(unittest.TestCase):
             self.assertEqual(
                 subprocess.check_output(["/bin/sh", "-c", command], input=data, env=env), b""
             )
-        script = next((self.account / "pyramid-monitor").glob("observer-*.py"))
+        script = next(self.pins.glob("observer-*.py"))
         subprocess.check_output([sys.executable, "-I", script], input=data, env=other)
         self.assertFalse(self.store.exists())
         subprocess.check_output(
@@ -292,6 +461,7 @@ class AutomaticTests(unittest.TestCase):
         self.assertNotEqual(old, simulated)
         for path in (source, self.hooks):
             path.write_text(simulated)
+        self.assertIn(b"observer=missing", run(homes[0], "status"))
         run(homes[0], "enable")
         self.assertEqual(source.read_text(), old)
         self.assertIn(b"trust unknown", run(homes[0], "status"))
@@ -337,7 +507,7 @@ class AutomaticTests(unittest.TestCase):
         for bad in (b"[", b"\xff", data + b" " * 65536, b'{"kind":"bad",' + data[1:], b"[" * 2048):
             invoke(bad)
         self.assertFalse(self.store.exists())
-        (self.home / ".local").touch()
+        self.store.parent.touch()
         invoke(data)
         self.assertFalse(self.store.exists())
 
@@ -364,7 +534,7 @@ class AutomaticTests(unittest.TestCase):
         self.hooks.write_text(legacy)
         self.setup_command("enable")
         self.assertEqual(self.hooks.read_text(), current)
-        script = next((self.account / "pyramid-monitor").glob("observer-*.py"))
+        script = next(self.pins.glob("observer-*.py"))
         script.unlink()
         cmd = json.loads(current)["hooks"]["PostModelRequest"][0]["hooks"][0]["command"]
         proc = subprocess.run(

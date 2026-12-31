@@ -65,13 +65,14 @@ const RecoveryRequired = "core.recovery_required"
 
 type Snapshot struct {
 	// A transport must negotiate display fields. Never serialize implicitly.
-	Panel      *plan.Details     `json:"-"`
-	Insights   *insights.Details `json:"insights,omitempty"`
-	Cursor     string            `json:"cursor"`
-	AsOf       time.Time         `json:"as_of"`
-	Freshness  string            `json:"freshness"`
-	Metrics    map[string]Metric `json:"metrics"`
-	Extensions map[string]bool   `json:"extensions,omitempty"`
+	Measurements *plan.Measurements `json:"-"`
+	Panel        *plan.Details      `json:"-"`
+	Insights     *insights.Details  `json:"insights,omitempty"`
+	Cursor       string             `json:"cursor"`
+	AsOf         time.Time          `json:"as_of"`
+	Freshness    string             `json:"freshness"`
+	Metrics      map[string]Metric  `json:"metrics"`
+	Extensions   map[string]bool    `json:"extensions,omitempty"`
 }
 
 type Metric struct {

@@ -40,6 +40,48 @@ func completePublication(t *testing.T, view Snapshot) {
 	}
 }
 
+func TestMeasureCLI(t *testing.T) {
+	cfg := disposable(t)
+	cfg.Runtime, cfg.Python = os.Getenv("PYRAMID_TEST_RUNTIME"), os.Getenv("PYRAMID_TEST_PYTHON")
+	if !canonical(cfg.Runtime) || !filepath.IsAbs(cfg.Python) {
+		t.Fatal("provide a trusted PYRAMID_TEST_RUNTIME and PYRAMID_TEST_PYTHON")
+	}
+	if _, err := os.Stat(filepath.Join(cfg.Runtime, "scripts/pyramid_measurements.py")); os.IsNotExist(err) {
+		t.Skip("Core predates measurement imports")
+	}
+	cfg.Panel = true
+	write(t, filepath.Join(cfg.Root, ".gitignore"), "/.pyramid/local-v1/\n")
+	fixtureCLI(t, cfg, "create", "--mode", "greenfield", "--actor", "planner", "--plan", filepath.Join(cfg.Runtime, "assets/example-plan.json"))
+	log := &trace{cfg: cfg, t: t}
+	reader := log.reader()
+	before := log.poll(reader, 4)
+	junit, lcov := filepath.Join(cfg.Root, "results.xml"), filepath.Join(cfg.Root, "lines.info")
+	write(t, junit, `<testsuite><testcase/><testcase><skipped/></testcase></testsuite>`)
+	write(t, lcov, "SF:tracked\nDA:1,0\nend_of_record\n")
+	fixtureCLI(t, cfg, "measure", "--run-id", "PRIVATE", "--task", "RESEARCH-101", "--completed-at", "2026-12-26T00:00:00Z", "--junit", junit, "--lcov", lcov)
+	after := log.poll(reader, 4)
+	if before.Context != after.Context || after.Tests != nil || len(after.Measurements) != 1 {
+		t.Fatalf("unexpected publication or measurement status %q", after.MeasurementIssue)
+	}
+	m := after.Measurements[0]
+	if m.RunID == "PRIVATE" || m.Task == "" || m.Tests == nil || *m.Tests != (MeasurementTests{"junit", 1, 0, 1}) ||
+		m.Coverage == nil || m.Coverage.Total != 1 || m.Coverage.Covered != 0 || !slices.Equal(m.Coverage.Uncovered, []string{"tracked:1"}) {
+		t.Fatal("Core and Monitor disagree on the imported report")
+	}
+	vitest := filepath.Join(cfg.Root, "retry.json")
+	write(t, vitest, `{"numTotalTests":3,"numPassedTests":2,"numFailedTests":1,"numPendingTests":0}`)
+	fixtureCLI(t, cfg, "measure", "--run-id", "PRIVATE", "--attempt", "2", "--task", "RESEARCH-101",
+		"--completed-at", "2026-12-26T00:00:01Z", "--vitest", vitest)
+	retry := log.poll(reader, 4)
+	if retry.Context != before.Context || len(retry.Measurements) != 1 {
+		t.Fatalf("retry changed publication or duplicated the run, status %q", retry.MeasurementIssue)
+	}
+	n := retry.Measurements[0]
+	if n.RunID != m.RunID || n.Attempt != 2 || n.Coverage != nil || n.Tests == nil || *n.Tests != (MeasurementTests{"vitest", 2, 1, 0}) {
+		t.Fatal("wrong tests or stale coverage after retry")
+	}
+}
+
 func TestReleasedCLI(t *testing.T) {
 	for _, example := range []struct{ asset, mode string }{
 		{"example-plan.json", "legacy-unbound"},

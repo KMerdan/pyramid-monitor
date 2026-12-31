@@ -198,7 +198,8 @@ class Contracts(unittest.TestCase):
         scope = {"worktree_id": "scope", "details": True}
         request = dict(jsonrpc="2.0", id="s", method="monitor.snapshot", params=scope)
         RPC.validate(request)
-        for bad in (dict(scope, details=False), dict(scope, path="x"), dict(scope, after="old")):
+        RPC.validate(dict(request, params=dict(scope, measurements=True)))
+        for bad in (dict(worktree_id="scope", measurements=True), dict(scope, measurements=False), dict(scope, details=False), dict(scope, path="x"), dict(scope, after="old")):
             self.assertFalse(RPC.is_valid(dict(request, params=bad)))
         RPC.validate(dict(request, method="monitor.inspect",
                           params=dict(worktree_id="scope", after="c", selection="node:TASK-1")))
@@ -211,6 +212,19 @@ class Contracts(unittest.TestCase):
         def validate(body):
             return RPC.is_valid(dict(jsonrpc="2.0", id="s", result=body))
         self.assertTrue(validate(result))
+        run = dict(id="REF-AB123", at=result["as_of"], attempt=1)
+        def show(**measurements):
+            return validate(dict(result, plan=dict(plan, measurements=measurements)))
+        counts = dict(passed=4, failed=1, skipped=0)
+        row = dict(task="TASK-1", round=1, **counts)
+        cov = dict(scope="changed", files=1, covered=0, total=1, uncovered=["src/a.ts:23"])
+        self.assertTrue(show(history=[row], runs=[dict(run, tests=dict(format="junit", **counts)),
+                                                  dict(run, id="REF-B", coverage=dict(cov, base="a"*12))]))
+        self.assertTrue(show(issue="stale", partial=True))
+        self.assertFalse(show(runs=[run]))
+        self.assertFalse(show(runs=[dict(run, coverage=cov)]))
+        self.assertFalse(show(history=[dict(row, raw="text")]))
+        self.assertFalse(show(history=[dict(row, passed=-1)]))
         for bad in (dict(result, freshness="stale"), dict(result, plan_omitted="size"),
                     dict(result, plan=dict(plan, nodes=[dict(node, owner="redacted")])),
                     dict(result, kind="report", window=dict(start="2026-01-01", end="2026-01-08", time_zone="UTC"))):

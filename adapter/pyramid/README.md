@@ -368,7 +368,17 @@ run none of these extra queries. The adapter checks the publication before
 and after inspection. The live service checks the cursor and registration.
 A saved step is historical guidance and does not authorize a resume.
 
-Test counters come from an already committed coverage report only when
+Acceptance test counters come from a committed coverage report only when
 Core's current reference and reason match its canonical content. An
 unmatched report leaves the counters unavailable. The adapter never
 collects coverage or executes the advertised tests.
+
+Local display clients may also request independent measurements. The reader
+checks the plan context, revision, graph version and Git commit in the bounded file
+`.pyramid/local-v1/measurements.json` produced by `pyramid.py measure`.
+A missing file is normal. Stale or malformed data cannot affect the gate.
+Separately, the adapter can extract historical Vitest summaries from
+digest-verified logs explicitly referenced by the current tasks. It reads
+at most 128 files, 2 MiB each and 8 MiB overall. It never searches for
+reports or sends log text to clients. Repeated runs are distinct rounds,
+not additional tests in a single suite.

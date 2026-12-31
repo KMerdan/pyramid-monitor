@@ -186,7 +186,7 @@ func (c *session) handle(ctx context.Context, r request) (any, *fault) {
 		if c.minor >= 1 {
 			caps = append(caps, "insights")
 			if _, ok := c.server.source.(Inspector); ok {
-				caps = append(caps, "plan_details", "inspect")
+				caps = append(caps, "plan_details", "inspect", "measurements")
 			}
 		}
 		if _, ok := c.server.source.(Reporter); ok {
@@ -269,6 +269,11 @@ func (c *session) handle(ctx context.Context, r request) (any, *fault) {
 	}
 	if r.details && out.Insights != nil && out.Insights.Plan != "" {
 		out.Plan = out.Panel
+		if r.measurements && out.Plan != nil && out.Measurements != nil {
+			panel := *out.Plan
+			panel.Measurements = out.Measurements
+			out.Plan = &panel
+		}
 		if out.Plan == nil {
 			out.Omission = "unavailable"
 		}

@@ -83,7 +83,7 @@ func decode(raw json.RawMessage) object {
 
 type request struct {
 	selection                             string
-	details                               bool
+	details, measurements                 bool
 	minor                                 uint16
 	id, method, scope, after, sub, target string
 	window                                Window
@@ -120,7 +120,8 @@ func parse(raw json.RawMessage) request {
 			r.issue = unsupportedVersion
 		}
 	case "monitor.snapshot":
-		r.details = p.has("worktree_id", "details") && string(p["details"]) == "true"
+		r.measurements = p.has("worktree_id", "details", "measurements") && string(p["measurements"]) == "true"
+		r.details = (r.measurements || p.has("worktree_id", "details")) && string(p["details"]) == "true"
 		valid = (r.details || p.has("worktree_id")) && key.MatchString(r.scope)
 	case "monitor.inspect":
 		r.after, r.selection = p.str("after"), p.str("selection")
@@ -163,6 +164,11 @@ func send(conn net.Conn, body map[string]any) error {
 		result.Plan = result.Plan.Compact()
 		body["result"] = result
 		wire, err = json.Marshal(body)
+		if len(wire) > protocol.MaxBody && result.Plan.Measurements != nil {
+			result.Plan.Measurements = &plan.Measurements{Issue: "size"}
+			body["result"] = result
+			wire, err = json.Marshal(body)
+		}
 		if len(wire) > protocol.MaxBody {
 			result.Plan = nil
 			result.Omission = "size"
